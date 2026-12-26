@@ -168,13 +168,13 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            label: Windows x64 (.msi + .zip)
+            label: Windows x64 (Fat JAR)
             arch: x64
           - os: ubuntu-24.04
-            label: Linux x64 (.deb + .tar.gz)
+            label: Linux x64 (Fat JAR)
             arch: amd64
           - os: ubuntu-24.04
-            label: macOS arm64 (.dmg)
+            label: macOS arm64 (Native .dmg)
             arch: arm64
     env:
       RELEASE_TAG: ${{ needs.meta.outputs.tag }}
@@ -203,60 +203,69 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Package Windows (.msi + portable .zip, ProGuard + zip-9 runtime)
+      - name: Package & Verify Windows x64 Slim Fat JAR (ProGuard + 7z ultra-deflate)
         if: matrix.arch == 'x64'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          ./gradlew :gallery:packageReleaseMsi :gallery:createReleaseDistributable -PopuixVersion="$env:RELEASE_VERSION" -PdesktopPackageVersion="$env:DESKTOP_PKG_VERSION" --no-daemon --stacktrace
-          $msi = Get-ChildItem "gallery/build/compose/binaries/main-release/msi" -File -Filter "*.msi" | Select-Object -First 1
-          if (-not $msi) { throw "Windows MSI package not found" }
-          Copy-Item $msi.FullName "dist/opuix-$env:RELEASE_TAG-windows-x64.msi"
-          $appDir = "gallery/build/compose/binaries/main-release/app/OpuixGallery"
-          $zipOut = Join-Path (Resolve-Path dist).Path "opuix-$env:RELEASE_TAG-windows-x64-portable.zip"
-          Push-Location $appDir
-          7z a -tzip -mx=9 -mfb=258 -mpass=15 "$zipOut" .
-          if ($LASTEXITCODE -ne 0) { throw "7z failed with exit code $LASTEXITCODE" }
-          Pop-Location
+          ./gradlew :gallery:stageDesktopFatJarInputs -PopuixVersion="$env:RELEASE_VERSION" -PdesktopPackageVersion="$env:DESKTOP_PKG_VERSION" --no-daemon --stacktrace
+          python -X utf8 tools/package_desktop_fat_jar.py --target windows-x64 --out "dist/opuix-$env:RELEASE_TAG-windows-x64.jar" --verify
           Get-ChildItem dist | Format-Table Name, Length -AutoSize
 
-      - name: Package Linux (.deb + portable .tar.gz, ProGuard + zip-9 runtime)
+      - name: Package & Verify Linux x64 Slim Fat JAR (ProGuard + strip + 7z ultra-deflate)
         if: matrix.arch == 'amd64'
         shell: bash
         run: |
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends fakeroot dpkg-dev rpm binutils xdg-utils p7zip-full
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends p7zip-full binutils
           mkdir -p dist
-          ./gradlew :gallery:packageReleaseDeb :gallery:createReleaseDistributable -PopuixVersion="$RELEASE_VERSION" -PdesktopPackageVersion="$DESKTOP_PKG_VERSION" --no-daemon --stacktrace
-          DEB_SRC="$(find gallery/build/compose/binaries/main-release/deb -name '*.deb' | head -n 1)"
-          cp "$DEB_SRC" "dist/opuix-${RELEASE_TAG}-linux-amd64.deb"
-          find gallery/build/compose/binaries/main-release/app/OpuixGallery -type f \( -name '*.so' -o -name '*.so.*' \) -exec strip --strip-unneeded {} + || true
-          tar -cf - -C gallery/build/compose/binaries/main-release/app OpuixGallery | 7z a -tgzip -mx=9 -mfb=258 -mpass=15 -si "dist/opuix-${RELEASE_TAG}-linux-x64-portable.tar.gz"
+          ./gradlew :gallery:stageDesktopFatJarInputs -PopuixVersion="$RELEASE_VERSION" -PdesktopPackageVersion="$DESKTOP_PKG_VERSION" --no-daemon --stacktrace
+          python3 tools/package_desktop_fat_jar.py --target linux-x64 --out "dist/opuix-${RELEASE_TAG}-linux-x64.jar" --verify
           ls -lh dist
 
-      - name: Setup macOS Cross-Packaging Toolchain (Linux)
+      - name: Setup macOS Cross-Link Toolchain (Linux)
         if: matrix.arch == 'arm64'
-        uses: ios-linux/darwinkit/actions/setup-toolchain@v1.1.11
+        uses: ios-linux/darwinkit/actions/setup-toolchain@v1.2.6
         with:
+          install_xtool: "false"
           install_rcodesign: "true"
           install_packaging_tools: "true"
 
-      - name: Setup macOS SDK (Apple CLT on Linux)
+      - name: Setup macOS SDK & CLT Swift Resources (Linux)
         if: matrix.arch == 'arm64'
-        uses: ios-linux/darwinkit/actions/setup-apple-sdk@v1.1.11
+        uses: ios-linux/darwinkit/actions/setup-apple-sdk@v1.2.6
         with:
           platform: macos
           sdk_mode: apple-clt
           accept_apple_clt_license: "true"
+          install_swift: "true"
           macos_deployment_target: "13.0"
 
-      - name: Cache Pinned macOS arm64 Temurin JDK 21
+      - name: Cache Kotlin/Native 2.5.0 Linux -> macOS arm64 Overlay
         if: matrix.arch == 'arm64'
         uses: actions/cache@v6
         with:
-          path: ~/.cache/opuix-macos-jdk
-          key: opuix-macos-jdk-21.0.13.1_2-48067f2b
+          path: ~/.cache/kn-linux-macos-2.5.0
+          key: kn-linux-macos-2.5.0-${{ hashFiles('tools/kotlin_linux_macos_arm64/kotlin-2.5.0.patch', 'tools/kotlin_linux_macos_arm64/xtool-libclang.patch', 'tools/kotlin_linux_macos_arm64/release-maven.sha256', 'tools/kotlin_linux_macos_arm64/public-tool-inputs/kotlin-2.5.0.sha256') }}
 
-      - name: Stage ProGuard App JARs & Assemble macOS arm64 .app Bundle
+      - name: Provision Kotlin/Native Linux -> macOS arm64 Overlay
+        if: matrix.arch == 'arm64'
+        shell: bash
+        run: |
+          if ! command -v ld64.lld >/dev/null 2>&1 && ! command -v ld64.lld-18 >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends lld llvm
+          fi
+          if ! command -v llvm-strip >/dev/null 2>&1 && ! command -v llvm-strip-18 >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends llvm
+          fi
+          python3 tools/kotlin_linux_macos_arm64/setup_linux_macos_overlay.py \
+            --work-dir "$HOME/.cache/kn-linux-macos-2.5.0" \
+            --kotlin-version 2.5.0 \
+            --target macos_arm64 \
+            --min-macos 13.0 \
+            --archive-cache-dir "$RUNNER_TEMP/kn-release-archives-2.5.0" \
+            --write-env "$GITHUB_ENV"
+
+      - name: Cross-Link Native macOS arm64 Binary & Assemble .app Bundle
         if: matrix.arch == 'arm64'
         id: macos_bundle
         shell: bash
@@ -264,14 +273,21 @@ jobs:
           MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
           MACOS_CERT_P12_PASSWORD: ${{ secrets.MACOS_CERT_P12_PASSWORD }}
         run: |
-          ./gradlew :gallery:stageMacosArm64AppJars -PopuixVersion="$RELEASE_VERSION" -PdesktopPackageVersion="$DESKTOP_PKG_VERSION" --no-daemon --stacktrace
+          python3 tools/kotlin_linux_macos_arm64/scripts/native_tool.py gradle \
+            ./gradlew :gallery:linkReleaseExecutableMacosArm64 -PopuixVersion="$RELEASE_VERSION" -PdesktopPackageVersion="$DESKTOP_PKG_VERSION" --stacktrace
           python3 tools/package_macos_dmg_linux.py \
-            --stage-dir gallery/build/macos-linux-stage \
+            --bin-dir gallery/build/bin/macosArm64/releaseExecutable \
+            --app-name OpuixGallery \
+            --display-name "Opuix Gallery" \
+            --volume-name "Opuix Gallery" \
+            --bundle-id com.nl8526.opuix.gallery \
+            --version "$DESKTOP_PKG_VERSION" \
+            --min-macos 13.0 \
             --out-dir gallery/build/macos-linux-out \
             --icon gallery/icons/OpuixGallery.icns \
-            --launcher-src tools/macos_jvm_launcher.c \
-            --entitlements tools/macos_entitlements.plist \
-            --jdk-cache-dir ~/.cache/opuix-macos-jdk
+            --resource-dir font=opuix/src/desktopMain/resources/font \
+            --plist-key NSHighResolutionCapable=true \
+            --plist-key NSSupportsAutomaticGraphicsSwitching=true
           if [ -n "$MACOS_CERT_P12_BASE64" ]; then
             echo "sign_mode=p12" >> "$GITHUB_OUTPUT"
           else
@@ -281,7 +297,7 @@ jobs:
       - name: Sign & Package macOS arm64 UDIF .dmg (Linux)
         if: matrix.arch == 'arm64'
         id: package_macos
-        uses: ios-linux/darwinkit/actions/package-macos@v1.1.11
+        uses: ios-linux/darwinkit/actions/package-macos@v1.2.6
         with:
           app_name: OpuixGallery
           volume_name: Opuix Gallery
@@ -298,7 +314,7 @@ jobs:
           make_dmg: "true"
           make_pkg: "false"
 
-      - name: Export & Verify macOS arm64 .dmg
+      - name: Export, Verify & Summarize Native macOS arm64 .dmg
         if: matrix.arch == 'arm64'
         shell: bash
         env:
@@ -317,7 +333,24 @@ jobs:
           cp "$DMG_SRC" "dist/opuix-${RELEASE_TAG}-macos-arm64.dmg"
           python3 tools/package_macos_dmg_linux.py --verify-all \
             --app "$APP_SRC" \
-            --dmg "dist/opuix-${RELEASE_TAG}-macos-arm64.dmg"
+            --dmg "dist/opuix-${RELEASE_TAG}-macos-arm64.dmg" \
+            --expect-resource OpuixGallery.icns \
+            --expect-resource font/opuix_sans_var.ttf \
+            --expect-resource font/opuix_sans_italic_var.ttf \
+            --expect-resource font/opuix_serif_var.ttf \
+            --expect-resource font/opuix_serif_italic_var.ttf \
+            --expect-resource font/opuix_mono_var.ttf \
+            --expect-resource font/opuix_cjk_serif_display.ttf
+          BIN_BYTES=$(stat -c%s "$APP_SRC/Contents/MacOS/OpuixGallery")
+          DMG_BYTES=$(stat -c%s "dist/opuix-${RELEASE_TAG}-macos-arm64.dmg")
+          {
+            echo "### Native macOS arm64 Release Summary"
+            echo ""
+            echo "| Artifact | Size |"
+            echo "| :--- | ---: |"
+            echo "| \`OpuixGallery\` (Mach-O arm64, stripped) | $(awk "BEGIN {printf \"%.2f MiB (%d B)\", $BIN_BYTES/1048576, $BIN_BYTES}") |"
+            echo "| \`opuix-${RELEASE_TAG}-macos-arm64.dmg\` | $(awk "BEGIN {printf \"%.2f MiB (%d B)\", $DMG_BYTES/1048576, $DMG_BYTES}") |"
+          } >> "$GITHUB_STEP_SUMMARY"
           ls -lh dist
 
       - uses: actions/upload-artifact@v7

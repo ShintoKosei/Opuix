@@ -1,8 +1,7 @@
-# Opuix Gallery — Desktop JVM ProGuard shrinking rules
-# Avoid SkiaParagraph VerifyError on JVM (method specialization rewrites interface return types)
--optimizations !method/specialization/*
+# Opuix Gallery — Desktop JVM ProGuard shrinking & obfuscation rules
 -repackageclasses ''
 -allowaccessmodification
+-dontusemixedcaseclassnames
 
 -keep class com.nl8526.opuix.gallery.MainKt { public static void main(java.lang.String[]); }
 

@@ -109,8 +109,8 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Run Desktop unit tests & assemble Android Debug APK
-        run: ./gradlew :opuix:desktopTest :gallery:compileKotlinDesktop :androidApp:assembleDebug --no-daemon --stacktrace
+      - name: Run Desktop tests, compile macOS arm64 KMP & assemble Android Debug APK
+        run: ./gradlew :opuix:desktopTest :gallery:compileKotlinDesktop :opuix:compileKotlinMacosArm64 :gallery:compileKotlinMacosArm64 :androidApp:assembleDebug --no-daemon --stacktrace
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v7
@@ -156,7 +156,7 @@ jobs:
         run: ./gradlew :gallery:compileKotlinDesktop --no-daemon --stacktrace
 
   macos-linux-dmg-check:
-    name: macOS arm64 Cross-Packaging Check (Linux)
+    name: macOS arm64 Native Cross-Link & DMG Check (Linux)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -173,46 +173,72 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Setup macOS Cross-Packaging Toolchain (Linux)
-        uses: ios-linux/darwinkit/actions/setup-toolchain@v1.1.11
+      - name: Setup macOS Cross-Link Toolchain (Linux)
+        uses: ios-linux/darwinkit/actions/setup-toolchain@v1.2.6
         with:
+          install_xtool: "false"
           install_rcodesign: "true"
           install_packaging_tools: "true"
 
-      - name: Setup macOS SDK (Apple CLT on Linux)
-        uses: ios-linux/darwinkit/actions/setup-apple-sdk@v1.1.11
+      - name: Setup macOS SDK & CLT Swift Resources (Linux)
+        uses: ios-linux/darwinkit/actions/setup-apple-sdk@v1.2.6
         with:
           platform: macos
           sdk_mode: apple-clt
           accept_apple_clt_license: "true"
+          install_swift: "true"
           macos_deployment_target: "13.0"
 
-      - name: Cache Pinned macOS arm64 Temurin JDK 21
+      - name: Cache Kotlin/Native 2.5.0 Linux -> macOS arm64 Overlay
         uses: actions/cache@v6
         with:
-          path: ~/.cache/opuix-macos-jdk
-          key: opuix-macos-jdk-21.0.13.1_2-48067f2b
+          path: ~/.cache/kn-linux-macos-2.5.0
+          key: kn-linux-macos-2.5.0-${{ hashFiles('tools/kotlin_linux_macos_arm64/kotlin-2.5.0.patch', 'tools/kotlin_linux_macos_arm64/xtool-libclang.patch', 'tools/kotlin_linux_macos_arm64/release-maven.sha256', 'tools/kotlin_linux_macos_arm64/public-tool-inputs/kotlin-2.5.0.sha256') }}
 
-      - name: Stage App JARs (Fast Mode) & Assemble macOS arm64 .app
+      - name: Provision Kotlin/Native Linux -> macOS arm64 Overlay
         shell: bash
         run: |
-          ./gradlew :gallery:stageMacosArm64AppJars -PmacosStageFast=true --no-daemon --stacktrace
+          if ! command -v ld64.lld >/dev/null 2>&1 && ! command -v ld64.lld-18 >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends lld llvm
+          fi
+          if ! command -v llvm-strip >/dev/null 2>&1 && ! command -v llvm-strip-18 >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends llvm
+          fi
+          python3 tools/kotlin_linux_macos_arm64/setup_linux_macos_overlay.py \
+            --work-dir "$HOME/.cache/kn-linux-macos-2.5.0" \
+            --kotlin-version 2.5.0 \
+            --target macos_arm64 \
+            --min-macos 13.0 \
+            --archive-cache-dir "$RUNNER_TEMP/kn-release-archives-2.5.0" \
+            --write-env "$GITHUB_ENV"
+
+      - name: Cross-Link Native macOS arm64 Binary & Assemble .app
+        shell: bash
+        run: |
+          python3 tools/kotlin_linux_macos_arm64/scripts/native_tool.py gradle \
+            ./gradlew :gallery:linkReleaseExecutableMacosArm64 --stacktrace
           python3 tools/package_macos_dmg_linux.py \
-            --stage-dir gallery/build/macos-linux-stage \
+            --bin-dir gallery/build/bin/macosArm64/releaseExecutable \
+            --app-name OpuixGallery \
+            --display-name "Opuix Gallery" \
+            --volume-name "Opuix Gallery" \
+            --bundle-id com.nl8526.opuix.gallery \
+            --version 1.1.2 \
+            --min-macos 13.0 \
             --out-dir gallery/build/macos-linux-out \
             --icon gallery/icons/OpuixGallery.icns \
-            --launcher-src tools/macos_jvm_launcher.c \
-            --entitlements tools/macos_entitlements.plist \
-            --jdk-cache-dir ~/.cache/opuix-macos-jdk
+            --resource-dir font=opuix/src/desktopMain/resources/font \
+            --plist-key NSHighResolutionCapable=true \
+            --plist-key NSSupportsAutomaticGraphicsSwitching=true
 
       - name: Sign & Package macOS arm64 UDIF .dmg (Linux)
         id: package_macos
-        uses: ios-linux/darwinkit/actions/package-macos@v1.1.11
+        uses: ios-linux/darwinkit/actions/package-macos@v1.2.6
         with:
           app_name: OpuixGallery
           volume_name: Opuix Gallery
           bundle_id: com.nl8526.opuix.gallery
-          version: "1.1.1"
+          version: "1.1.2"
           min_macos: "13.0"
           app_bundle: gallery/build/macos-linux-out/OpuixGallery.app
           out_dir: gallery/build/macos-linux-dmg
@@ -222,7 +248,7 @@ jobs:
           make_dmg: "true"
           make_pkg: "false"
 
-      - name: Verify macOS arm64 .app & .dmg Assertions
+      - name: Verify Native macOS arm64 .app & .dmg Assertions
         shell: bash
         env:
           APP_OUT_PATH: ${{ steps.package_macos.outputs.app_bundle }}
@@ -238,7 +264,24 @@ jobs:
           fi
           python3 tools/package_macos_dmg_linux.py --verify-all \
             --app "$APP_SRC" \
-            --dmg "$DMG_SRC"
+            --dmg "$DMG_SRC" \
+            --expect-resource OpuixGallery.icns \
+            --expect-resource font/opuix_sans_var.ttf \
+            --expect-resource font/opuix_sans_italic_var.ttf \
+            --expect-resource font/opuix_serif_var.ttf \
+            --expect-resource font/opuix_serif_italic_var.ttf \
+            --expect-resource font/opuix_mono_var.ttf \
+            --expect-resource font/opuix_cjk_serif_display.ttf
+          BIN_BYTES=$(stat -c%s "$APP_SRC/Contents/MacOS/OpuixGallery")
+          DMG_BYTES=$(stat -c%s "$DMG_SRC")
+          {
+            echo "### Native macOS arm64 Bundle Summary"
+            echo ""
+            echo "| Artifact | Size |"
+            echo "| :--- | ---: |"
+            echo "| \`OpuixGallery\` (Mach-O arm64, stripped) | $(awk "BEGIN {printf \"%.2f MiB (%d B)\", $BIN_BYTES/1048576, $BIN_BYTES}") |"
+            echo "| UDIF \`.dmg\` | $(awk "BEGIN {printf \"%.2f MiB (%d B)\", $DMG_BYTES/1048576, $DMG_BYTES}") |"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   web-and-docs:
     name: WebAssembly Demo & VitePress v2 Docs

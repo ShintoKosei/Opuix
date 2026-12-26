@@ -1,13 +1,14 @@
 # 快速开始
 
-Opuix 基于单一 Kotlin Multiplatform 代码库，完整支持 **Android**、**Desktop JVM**（Windows / macOS / Linux）以及 **WebAssembly**（`wasmJs`）。
+Opuix 基于单一 Kotlin Multiplatform 代码库，完整支持 **Android**、**Desktop JVM**（Windows / Linux / macOS）、**macOS 原生**（`macosArm64`）以及 **WebAssembly**（`wasmJs`）。
 
 ## 环境要求
 
-- **Kotlin**：`2.1.10+`
-- **Compose Multiplatform**：`1.7.3+`
-- **Android**：`minSdk 26`、`compileSdk 35`、JDK 17+
+- **Kotlin**：`2.5.0+`
+- **Compose Multiplatform**：`1.13.0+`
+- **Android**：`minSdk 26`、`compileSdk 37.2`、JDK 17+
 - **Desktop / Web**：JDK 17+（CI 默认使用 Zulu JDK 21）
+- **macOS 原生**：Apple Silicon（`macosArm64`，macOS 13.0+）
 
 ## 接入方式
 
@@ -27,7 +28,7 @@ includeBuild("../Opuix") {
 
 ```kotlin
 dependencies {
-    implementation("com.nl8526.opuix:opuix:0.1.0")
+    implementation("com.nl8526.opuix:opuix:0.1.2")
 }
 ```
 
@@ -51,12 +52,29 @@ maven {
 
 ## 运行官方展厅
 
+### 直接运行 Release 发行包
+
+```bash
+# Windows x64 极简可执行 Fat JAR（需本机 JDK 17+）
+java -jar opuix-v0.1.2-windows-x64.jar
+
+# Linux x64 极简可执行 Fat JAR（需本机 JDK 17+）
+java -jar opuix-v0.1.2-linux-x64.jar
+
+# macOS Apple Silicon (arm64)：挂载 opuix-v0.1.2-macos-arm64.dmg（原生二进制，无需 JDK）
+```
+
+### 从源码构建
+
 ```bash
 # Desktop JVM（1280×800 响应式桌面窗口）
 ./gradlew :gallery:run
 
 # Android 调试包
-./gradlew :gallery:assembleDebug
+./gradlew :androidApp:assembleDebug
+
+# macOS Apple Silicon (macosArm64) 编译
+./gradlew :opuix:compileKotlinMacosArm64 :gallery:compileKotlinMacosArm64
 
 # WebAssembly 浏览器演示包
 ./gradlew :gallery:wasmJsBrowserDistribution

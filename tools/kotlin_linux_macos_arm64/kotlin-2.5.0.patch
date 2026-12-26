@@ -1,0 +1,99 @@
+--- a/native/utils/src/org/jetbrains/kotlin/konan/target/HostManager.kt
++++ b/native/utils/src/org/jetbrains/kotlin/konan/target/HostManager.kt
+@@ -74,8 +74,32 @@
+     )
+ 
+     val enabledByHost: Map<KonanTarget, Set<KonanTarget>> = mapOf(
+-        LINUX_X64 to commonTargets,
+-        MINGW_X64 to commonTargets,
++        LINUX_X64 to commonTargets + ((System.getenv("XTOOL_KONAN_TARGETS")?.takeIf { it.isNotBlank() }
++            ?: System.getenv("XTOOL_KONAN_TARGET"))
++            ?.split(',')
++            ?.flatMap {
++                when (it.trim()) {
++                    "macos_arm64" -> listOf(MACOS_ARM64)
++                    "ios_arm64" -> listOf(IOS_ARM64)
++                    "ios_simulator_arm64" -> listOf(IOS_SIMULATOR_ARM64)
++                    "ios_x64" -> listOf(IOS_X64)
++                    "all_ios" -> listOf(IOS_ARM64, IOS_SIMULATOR_ARM64, IOS_X64)
++                    else -> emptyList()
++                }
++            }?.toSet() ?: emptySet()),
++        MINGW_X64 to commonTargets + ((System.getenv("XTOOL_KONAN_TARGETS")?.takeIf { it.isNotBlank() }
++            ?: System.getenv("XTOOL_KONAN_TARGET"))
++            ?.split(',')
++            ?.flatMap {
++                when (it.trim()) {
++                    "macos_arm64" -> listOf(MACOS_ARM64)
++                    "ios_arm64" -> listOf(IOS_ARM64)
++                    "ios_simulator_arm64" -> listOf(IOS_SIMULATOR_ARM64)
++                    "ios_x64" -> listOf(IOS_X64)
++                    "all_ios" -> listOf(IOS_ARM64, IOS_SIMULATOR_ARM64, IOS_X64)
++                    else -> emptyList()
++                }
++            }?.toSet() ?: emptySet()),
+         MACOS_ARM64 to commonTargets + appleTargets
+     )
+ 
+--- a/native/utils/src/org/jetbrains/kotlin/konan/target/Apple.kt
++++ b/native/utils/src/org/jetbrains/kotlin/konan/target/Apple.kt
+@@ -39,27 +39,42 @@
+             val platformName = if (targetTriple.isMacabi) "MacOSX" else platformName()
+             provider.xcode.pathToPlatformSdk(platformName)
+         }
++        XcodePartsProvider.Xtool -> absolute(sdkDependency)
+         XcodePartsProvider.InternalServer -> absolute(sdkDependency)
+     }
+ 
+     override val absoluteTargetToolchain: String get() = when (val provider = xcodePartsProvider) {
+         is XcodePartsProvider.Local -> provider.xcode.toolchain
++        XcodePartsProvider.Xtool -> absolute(toolchainDependency)
+         XcodePartsProvider.InternalServer -> "${absolute(toolchainDependency)}/usr"
+     }
+ 
+     override val absoluteAdditionalToolsDir: String get() = when (val provider = xcodePartsProvider) {
+         is XcodePartsProvider.Local -> provider.xcode.additionalTools
++        XcodePartsProvider.Xtool -> absolute(xcodeAddonDependency)
+         XcodePartsProvider.InternalServer -> absolute(additionalToolsDir)
+     }
+ 
+     override val dependencies
+         get() = super.dependencies +
+-                if (InternalServer.isAvailable && !useProvisionedXcode) listOf(
++                if (!usesXtool && InternalServer.isAvailable && !useProvisionedXcode) listOf(
+                     sdkDependency,
+                     toolchainDependency,
+                     xcodeAddonDependency
+                 ) else emptyList()
+ 
++    private val usesXtool: Boolean
++        get() = (HostManager.host == KonanTarget.LINUX_X64 || HostManager.host == KonanTarget.MINGW_X64) &&
++                (target == KonanTarget.MACOS_ARM64 || target == KonanTarget.IOS_ARM64 ||
++                 target == KonanTarget.IOS_SIMULATOR_ARM64 || target == KonanTarget.IOS_X64) &&
++                (System.getenv("XTOOL_KONAN_TARGETS")?.takeIf { it.isNotBlank() }
++                    ?: System.getenv("XTOOL_KONAN_TARGET"))
++                    ?.split(',')
++                    ?.any {
++                        val t = it.trim()
++                        t == target.name || (t == "all_ios" && target.family == Family.IOS)
++                    } == true
++
+     // Opt-in (set at build time via -Xoverride-konan-properties=useProvisionedXcode=true): resolve the Apple
+     // toolchain/sysroot from a whole Xcode provisioned under $dependenciesRoot/xcode_<version>_<build>.
+     private val useProvisionedXcode: Boolean
+@@ -67,6 +82,7 @@
+ 
+     private val xcodePartsProvider by lazy {
+         when {
++            usesXtool -> XcodePartsProvider.Xtool
+             useProvisionedXcode -> XcodePartsProvider.Local(provisionedXcode())
+             InternalServer.isAvailable -> XcodePartsProvider.InternalServer
+             else -> XcodePartsProvider.Local(currentXcodeCheckingVersion())
+@@ -109,6 +125,7 @@
+ 
+     private sealed class XcodePartsProvider {
+         class Local(val xcode: Xcode) : XcodePartsProvider()
++        object Xtool : XcodePartsProvider()
+         object InternalServer : XcodePartsProvider()
+     }
+ }

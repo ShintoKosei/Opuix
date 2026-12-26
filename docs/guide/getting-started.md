@@ -1,13 +1,14 @@
 # Getting Started
 
-Opuix targets **Android**, **Desktop JVM** (Windows, macOS, Linux), and **WebAssembly** (`wasmJs`) from a single Kotlin Multiplatform codebase.
+Opuix targets **Android**, **Desktop JVM** (Windows, Linux, macOS), **macOS Native** (`macosArm64`), and **WebAssembly** (`wasmJs`) from a single Kotlin Multiplatform codebase.
 
 ## Requirements
 
-- **Kotlin**: `2.1.10+`
-- **Compose Multiplatform**: `1.7.3+`
-- **Android**: `minSdk 26`, `compileSdk 35`, JDK 17+
+- **Kotlin**: `2.5.0+`
+- **Compose Multiplatform**: `1.13.0+`
+- **Android**: `minSdk 26`, `compileSdk 37.2`, JDK 17+
 - **Desktop / Web**: JDK 17+ (CI uses Zulu JDK 21)
+- **macOS Native**: Apple Silicon (`macosArm64`, macOS 13.0+)
 
 ## Integration
 
@@ -27,7 +28,7 @@ Then declare the dependency in your module's `build.gradle.kts`:
 
 ```kotlin
 dependencies {
-    implementation("com.nl8526.opuix:opuix:0.1.0")
+    implementation("com.nl8526.opuix:opuix:0.1.2")
 }
 ```
 
@@ -96,12 +97,29 @@ fun App() {
 
 ## Running the Showcase Gallery
 
+### Prebuilt Release Artifacts
+
+```bash
+# Windows x64 slim runnable Fat JAR (requires JDK 17+)
+java -jar opuix-v0.1.2-windows-x64.jar
+
+# Linux x64 slim runnable Fat JAR (requires JDK 17+)
+java -jar opuix-v0.1.2-linux-x64.jar
+
+# macOS Apple Silicon (arm64): mount opuix-v0.1.2-macos-arm64.dmg (native binary, zero JVM required)
+```
+
+### Building from Source
+
 ```bash
 # Desktop JVM (1280x800 responsive shell)
 ./gradlew :gallery:run
 
 # Android Debug APK
-./gradlew :gallery:assembleDebug
+./gradlew :androidApp:assembleDebug
+
+# macOS Apple Silicon (macosArm64) compilation
+./gradlew :opuix:compileKotlinMacosArm64 :gallery:compileKotlinMacosArm64
 
 # WebAssembly Browser Demo
 ./gradlew :gallery:wasmJsBrowserDistribution

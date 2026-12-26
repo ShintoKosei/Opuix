@@ -4,6 +4,19 @@ All notable changes to **Opuix** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.1.2] - 2026-12-27
+
+### Added
+
+- **Native Apple Silicon macOS Target (`macosArm64()`)**: Added native Kotlin/Native `macosArm64` support to `:opuix` and `:gallery` with offline dual-axis variable font loading via `NSBundle`, LIFO AppKit Escape-key back handling, native locale/calendar integration, and native `Window` entrypoint (`NSApplication`).
+- **Linux-Hosted Kotlin/Native `macosArm64` Cross-Linking & Generic Packager**: Added decoupled, project-agnostic Linux-to-macOS `macosArm64` cross-linking overlay tooling (`tools/kotlin_linux_macos_arm64/`) and native `.app`/`.dmg` packager (`tools/package_macos_dmg_linux.py`) powered by `darwinkit@v1.2.6`, eliminating bundled JVM runtimes from macOS releases with zero `macos-*` CI runners.
+- **Physical-Limit Windows & Linux Runnable Fat JARs**: Added `stageDesktopFatJarInputs` and `tools/package_desktop_fat_jar.py` producing single-file, ProGuard-shrunk, 7-Zip ultra-deflated `java -jar` distributions (`opuix-v0.1.2-windows-x64.jar` and `opuix-v0.1.2-linux-x64.jar`) containing strictly target-platform Skiko native binaries and verified SHA-256 digests.
+
+### Changed
+
+- **Desktop Release Distribution Format**: Replaced `~50 MiB` bundled-JRE Windows `.msi`/`.zip` and Linux `.deb`/`.tar.gz` release assets with compact `~12–16 MiB` runnable Fat JARs (`java -jar`), and replaced JVM-bundled macOS `.dmg` (`46.48 MiB`) with a native Apple Silicon `macosArm64` `.dmg` (`~14–20 MiB`). Local `./gradlew :gallery:run`, `packageMsi`, `packageDeb`, and `packageDmg` remain fully intact.
+- **Security & Documentation**: Added `SECURITY.md`, removed legacy Kotlin 2.1 `kotlin-js-store/yarn.lock` (resolving all 23 Dependabot alerts), tightened `release.yml` least-privilege `GITHUB_TOKEN` permissions and tag validation, and refreshed real-device preview and v0.1.2 documentation.
+
 ## [v0.1.1] - 2026-12-26
 
 ### Changed

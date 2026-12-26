@@ -17,7 +17,7 @@ plugins {
     alias(libs.plugins.composeCompiler)
 }
 
-val desktopPackageVersion: String = providers.gradleProperty("desktopPackageVersion").orElse("1.1.1").get()
+val desktopPackageVersion: String = providers.gradleProperty("desktopPackageVersion").orElse("1.1.2").get()
 
 kotlin {
     android {
@@ -33,6 +33,15 @@ kotlin {
     jvm("desktop") {
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_17)
+        }
+    }
+
+    macosArm64 {
+        binaries {
+            executable {
+                entryPoint = "com.nl8526.opuix.gallery.main"
+                baseName = "OpuixGallery"
+            }
         }
     }
 
@@ -77,6 +86,8 @@ compose.desktop {
         buildTypes.release.proguard {
             version.set("7.10.0")
             isEnabled.set(true)
+            // ProGuard 7.10.0 bytecode optimizer stalls on Compose 1.13.0 bytecode;
+            // shrinking + obfuscation (-repackageclasses '' -dontusemixedcaseclassnames) is fast & verified.
             optimize.set(false)
             obfuscate.set(true)
             configurationFiles.from(project.file("proguard-desktop.pro"))
@@ -119,7 +130,6 @@ tasks.withType<AbstractProguardTask>().configureEach {
             osName.contains("linux") && (osArch == "aarch64" || osArch == "arm64") -> "linux-arm64"
             osName.contains("windows") && (osArch == "x86_64" || osArch == "amd64") -> "windows-x64"
             osName.contains("windows") && (osArch == "aarch64" || osArch == "arm64") -> "windows-arm64"
-            osName.contains("mac") && (osArch == "x86_64" || osArch == "amd64") -> "macos-x64"
             osName.contains("mac") && (osArch == "aarch64" || osArch == "arm64") -> "macos-arm64"
             else -> null
         }
@@ -202,33 +212,22 @@ tasks.matching { it.name == "wasmJsBrowserDistribution" }.configureEach {
     }
 }
 
-val macosStageFast: Boolean = providers.gradleProperty("macosStageFast").orNull?.toBoolean() ?: false
-val macosStageDir = layout.buildDirectory.dir("macos-linux-stage")
+val desktopFatJarStageDir = layout.buildDirectory.dir("desktop-fatjar-stage")
 
-tasks.register("stageMacosArm64AppJars") {
+tasks.register("stageDesktopFatJarInputs") {
     group = "compose desktop"
-    description = "Stages Desktop app JARs + intact skiko-awt-runtime-macos-arm64 JAR for Linux -> macOS cross-packaging."
+    description = "Resolves ProGuard JARs and detached Skiko Windows/Linux x64 runtime JARs for Fat JAR packaging."
 
-    inputs.property("macosStageFast", macosStageFast)
-    inputs.property("desktopPackageVersion", desktopPackageVersion)
-
-    if (macosStageFast) {
-        dependsOn("desktopJar")
-        inputs.files(tasks.named("desktopJar"), configurations.named("desktopRuntimeClasspath"))
-    } else {
-        dependsOn("proguardReleaseJars")
-        inputs.files(tasks.named("proguardReleaseJars"))
-    }
-
-    outputs.dir(macosStageDir)
+    dependsOn("proguardReleaseJars")
+    inputs.files(tasks.named("proguardReleaseJars"))
+    outputs.dir(desktopFatJarStageDir)
 
     doLast {
-        val stageRoot = macosStageDir.get().asFile
-        val appDir = File(stageRoot, "app")
+        val stageRoot = desktopFatJarStageDir.get().asFile
         if (stageRoot.exists()) {
             stageRoot.deleteRecursively()
         }
-        appDir.mkdirs()
+        stageRoot.mkdirs()
 
         val desktopRuntime = configurations.named("desktopRuntimeClasspath").get()
         val skikoVersion = desktopRuntime.resolvedConfiguration.resolvedArtifacts
@@ -239,53 +238,33 @@ tasks.register("stageMacosArm64AppJars") {
             }?.moduleVersion?.id?.version
             ?: error("Unable to resolve org.jetbrains.skiko version from desktopRuntimeClasspath")
 
-        val macosSkikoDep = dependencies.create("org.jetbrains.skiko:skiko-awt-runtime-macos-arm64:$skikoVersion")
-        val macosSkikoJar = configurations.detachedConfiguration(macosSkikoDep).apply {
-            isTransitive = false
-        }.singleFile
-
-        fun isExcludedSkikoRuntime(fileName: String): Boolean =
-            fileName.startsWith("skiko-awt-runtime-all") ||
-                fileName.startsWith("skiko-awt-runtime-linux-") ||
-                fileName.startsWith("skiko-awt-runtime-windows-") ||
-                fileName.startsWith("skiko-awt-runtime-macos-x64") ||
-                fileName.startsWith("skiko-awt-runtime-macos-arm64")
-
-        val sourceJars: List<File> = if (macosStageFast) {
-            val jarTask = tasks.named("desktopJar", org.gradle.jvm.tasks.Jar::class.java).get()
-            buildList {
-                add(jarTask.archiveFile.get().asFile)
-                addAll(desktopRuntime.resolve().filter { it.isFile && it.extension == "jar" })
-            }
-        } else {
-            val pgTask = tasks.named("proguardReleaseJars", AbstractProguardTask::class.java).get()
-            pgTask.destinationDir.get().asFile
-                .listFiles()
-                ?.filter { it.isFile && it.extension == "jar" }
-                .orEmpty()
+        fun resolveSingleSkiko(artifactName: String): File {
+            val dep = dependencies.create("org.jetbrains.skiko:$artifactName:$skikoVersion")
+            return configurations.detachedConfiguration(dep).apply {
+                isTransitive = false
+            }.singleFile
         }
 
-        sourceJars
-            .filter { !isExcludedSkikoRuntime(it.name) }
-            .forEach { jar ->
-                jar.copyTo(File(appDir, jar.name), overwrite = true)
-            }
+        val winSkikoJar = resolveSingleSkiko("skiko-awt-runtime-windows-x64")
+        val linuxSkikoJar = resolveSingleSkiko("skiko-awt-runtime-linux-x64")
+        val pgTask = tasks.named("proguardReleaseJars", AbstractProguardTask::class.java).get()
+        val pgDir = pgTask.destinationDir.get().asFile
+        val licenseFile = rootProject.file("LICENSE")
 
-        // Copy JetBrains' pre-signed skiko-awt-runtime-macos-arm64 JAR 100% intact (byte-for-byte).
-        macosSkikoJar.copyTo(File(appDir, macosSkikoJar.name), overwrite = true)
+        fun jsonPath(file: File): String =
+            file.canonicalPath.replace("\\", "/")
 
-        val metadataJson = """
+        val inputsJson = """
             |{
-            |  "appName": "OpuixGallery",
-            |  "displayName": "Opuix Gallery",
-            |  "bundleId": "com.nl8526.opuix.gallery",
-            |  "packageVersion": "$desktopPackageVersion",
+            |  "proguardDir": "${jsonPath(pgDir)}",
             |  "mainClass": "com.nl8526.opuix.gallery.MainKt",
             |  "skikoVersion": "$skikoVersion",
-            |  "javaToolchain": 21
+            |  "windowsSkikoJar": "${jsonPath(winSkikoJar)}",
+            |  "linuxSkikoJar": "${jsonPath(linuxSkikoJar)}",
+            |  "licenseFile": "${jsonPath(licenseFile)}"
             |}
             |
         """.trimMargin()
-        File(stageRoot, "metadata.json").writeText(metadataJson, Charsets.UTF_8)
+        File(stageRoot, "inputs.json").writeText(inputsJson, Charsets.UTF_8)
     }
 }

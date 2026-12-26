@@ -6,11 +6,11 @@
 
 [English](README.md) · **简体中文**
 
-一套风格克制、零 Material3 依赖的现代化组件库，直接构建于 `androidx.compose.foundation` 之上，统一驱动 **Android**、**Desktop JVM**（Windows / macOS / Linux）与 **WebAssembly**（`wasmJs`）。以四层暖中性纸感表面、双轴光学可变排版、纯 Kotlin OKLCH 莫奈动态色板与 120Hz 阻尼弹簧物理动效为核心。
+一套风格克制、零 Material3 依赖的现代化组件库，直接构建于 `androidx.compose.foundation` 之上，统一驱动 **Android**、**Desktop JVM**（Windows / Linux / macOS）、**macOS 原生**（`macosArm64`）与 **WebAssembly**（`wasmJs`）。以四层暖中性纸感表面、双轴光学可变排版、纯 Kotlin OKLCH 莫奈动态色板与 120Hz 阻尼弹簧物理动效为核心。
 
 [![CI](https://github.com/ShintoKosei/Opuix/actions/workflows/ci.yml/badge.svg)](https://github.com/ShintoKosei/Opuix/actions/workflows/ci.yml)
-[![Kotlin](https://img.shields.io/badge/Kotlin-2.1.10-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
-[![Compose Multiplatform](https://img.shields.io/badge/Compose%20Multiplatform-1.7.3-4285F4?logo=jetpackcompose&logoColor=white)](https://www.jetbrains.com/compose-multiplatform/)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
+[![Compose Multiplatform](https://img.shields.io/badge/Compose%20Multiplatform-1.13.0-4285F4?logo=jetpackcompose&logoColor=white)](https://www.jetbrains.com/compose-multiplatform/)
 [![Docs](https://img.shields.io/badge/文档-opuix.nl8526.com-D97757)](https://opuix.nl8526.com/zh_CN/)
 [![License](https://img.shields.io/badge/License-Apache--2.0-blue)](LICENSE)
 
@@ -21,9 +21,9 @@
 ## 支持平台
 
 ![Android](https://img.shields.io/badge/Android-API%2026%2B%20APK-3DDC84?logo=android&logoColor=white)
-![Windows](https://img.shields.io/badge/Windows-Desktop%20JVM%20(.msi)-0078D4?logo=windows&logoColor=white)
-![macOS](https://img.shields.io/badge/macOS-Desktop%20JVM%20(.dmg)-000000?logo=apple&logoColor=white)
-![Linux](https://img.shields.io/badge/Linux-Desktop%20JVM%20(.deb)-FCC624?logo=linux&logoColor=black)
+![Windows](https://img.shields.io/badge/Windows-极简%20Fat%20JAR-0078D4?logo=windows&logoColor=white)
+![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon%20原生%20(.dmg)-000000?logo=apple&logoColor=white)
+![Linux](https://img.shields.io/badge/Linux-极简%20Fat%20JAR-FCC624?logo=linux&logoColor=black)
 ![Web](https://img.shields.io/badge/Web-WebAssembly%20(Wasm)-654FF0?logo=webassembly&logoColor=white)
 
 ## 在线演示、文档与全平台下载
@@ -85,7 +85,7 @@ includeBuild("../Opuix") {
 
 // build.gradle.kts
 dependencies {
-    implementation("com.nl8526.opuix:opuix:0.1.0")
+    implementation("com.nl8526.opuix:opuix:0.1.2")
 }
 ```
 
@@ -97,14 +97,31 @@ dependencies {
 
 ---
 
-## 运行交互式展厅 (`:gallery`)
+## 运行交互式展厅 (`:gallery` 与 `:androidApp`)
+
+### 直接运行 Release 发行包
+
+```bash
+# Windows x64 极简可执行 Fat JAR（需本机 JDK 17+）
+java -jar opuix-v0.1.2-windows-x64.jar
+
+# Linux x64 极简可执行 Fat JAR（需本机 JDK 17+）
+java -jar opuix-v0.1.2-linux-x64.jar
+
+# macOS Apple Silicon (arm64)：挂载 opuix-v0.1.2-macos-arm64.dmg（Kotlin/Native 原生二进制，无需 JDK）
+```
+
+### 从源码构建
 
 ```bash
 # Desktop JVM（1280×800 响应式桌面窗口）
 ./gradlew :gallery:run
 
 # Android 调试包
-./gradlew :gallery:assembleDebug
+./gradlew :androidApp:assembleDebug
+
+# macOS Apple Silicon (macosArm64) 编译校验
+./gradlew :opuix:compileKotlinMacosArm64 :gallery:compileKotlinMacosArm64
 
 # WebAssembly 浏览器演示包
 ./gradlew :gallery:wasmJsBrowserDistribution
@@ -116,8 +133,8 @@ dependencies {
 # 校验内置字体体积、许可协议与 100% 中文覆盖率
 python tools/build_fonts.py --verify-only
 
-# 运行单元测试并构建 Android 与 Desktop 端
-./gradlew :opuix:desktopTest :gallery:compileKotlinDesktop :gallery:assembleDebug
+# 运行单元测试并构建 Android、Desktop 与 macOS arm64 端
+./gradlew :opuix:desktopTest :opuix:compileKotlinMacosArm64 :gallery:compileKotlinDesktop :gallery:compileKotlinMacosArm64 :androidApp:assembleDebug
 
 # 本地预览 VitePress v2 文档站
 cd docs && bun install && bun run docs:dev

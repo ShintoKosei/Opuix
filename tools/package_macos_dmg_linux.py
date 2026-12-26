@@ -1,82 +1,44 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Deterministic Linux -> macOS arm64 .app / .dmg cross-packager and verifier for Opuix Gallery.
+"""Project-agnostic Linux -> macOS arm64 native .app / .dmg packager and verifier.
 
-Assembles a self-contained macOS arm64 application bundle strictly on Linux:
-1. Validates staged JARs from `:gallery:stageMacosArm64AppJars` (`metadata.json` +
-   intact `skiko-awt-runtime-macos-arm64-*.jar` with zero foreign-OS Skiko JARs).
-2. Downloads and SHA-256-verifies the pinned Temurin 21 macOS aarch64 JDK archive.
-3. Cross-links a minimal compressed macOS arm64 JRE via host JDK 21 `jlink --compress=zip-9`.
-4. Cross-compiles `tools/macos_jvm_launcher.c` into an arm64 Mach-O launcher via clang + lld.
-5. Writes bundle metadata (`Info.plist`, `PkgInfo`, icon) and signs nested runtime Mach-O
-   binaries bottom-up with `rcodesign`.
-6. Optionally builds a standalone DMG (`--build-dmg`) and verifies Mach-O/JAR/DMG integrity
-   (`--verify-all`).
+Assembles a native Apple Silicon (arm64) macOS `.app` bundle strictly on Linux:
+1. Validates the input Mach-O arm64 executable (`MH_EXECUTE` + macOS `LC_BUILD_VERSION`).
+2. Copies it to `<App.app>/Contents/MacOS/<app_name>` (`0o755`) and optionally strips
+   local symbols (`--strip-mode local` -> `llvm-strip -x`, default), all symbols, or none.
+3. Copies optional `.icns` icon and repeatable `--resource-dir <[dest_subdir=]src_dir>` trees
+   into `<App.app>/Contents/Resources/`.
+4. Writes `<App.app>/Contents/PkgInfo` (`APPL????`), `<App.app>/Contents/Info.plist`, and a
+   sibling `<out_dir>/Info.plist` (preventing same-file copy collisions in external packagers),
+   applying all repeatable `--plist-key KEY=VALUE` overrides.
+5. Optionally signs the bundle (`--sign` with `rcodesign` + `--entitlements`) and builds a
+   standalone UDIF `.dmg` (`--build-dmg`).
+6. Verifies an assembled `.app` + `.dmg` (`--verify-all`): dynamic `CFBundleExecutable` lookup,
+   Mach-O ARM64 `MH_EXECUTE` + `LC_BUILD_VERSION(platform=1)` + valid `LC_CODE_SIGNATURE`,
+   absence of `Contents/runtime` and `*.jar`, required `--expect-resource` files, DMG size
+   bounds, and UDIF `koly` v4 trailer.
 """
-
 from __future__ import annotations
 
 import argparse
 import base64
-import hashlib
-import json
 import os
 import plistlib
+import re
 import shutil
 import stat
 import struct
 import subprocess
 import sys
-import tarfile
 import tempfile
-import urllib.request
-import zipfile
 from pathlib import Path
-
-MACOS_JDK_FILENAME = "OpenJDK21U-jdk_aarch64_mac_hotspot_21.0.13.1_2.tar.gz"
-MACOS_JDK_URL = (
-    "https://github.com/adoptium/temurin21-binaries/releases/download/"
-    "jdk-21.0.13.1%2B2/OpenJDK21U-jdk_aarch64_mac_hotspot_21.0.13.1_2.tar.gz"
-)
-MACOS_JDK_SHA256 = "48067f2b7c958ed104a9d8a5749be7d25220b0a356b4d2d1bcfaab3e16ad0b14"
-MACOS_JDK_VERSION = "21.0.13.1"
-
-JLINK_MODULES = (
-    "java.base,java.datatransfer,java.xml,java.prefs,"
-    "java.desktop,java.logging,jdk.crypto.ec,jdk.unsupported"
-)
-
-MIN_MACOS_VERSION = "13.0"
-MIN_DMG_BYTES = 20 * 1024 * 1024  # 20 MiB
 
 MH_MAGIC_64 = 0xFEEDFACF
 CPU_TYPE_ARM64 = 0x0100000C
 MH_EXECUTE = 2
 LC_CODE_SIGNATURE = 0x1D
-
-MACHO_MAGICS = {
-    b"\xcf\xfa\xed\xfe",  # MH_MAGIC_64 (LE)
-    b"\xfe\xed\xfa\xcf",  # MH_MAGIC_64 (BE)
-    b"\xce\xfa\xed\xfe",  # MH_MAGIC (LE)
-    b"\xfe\xed\xfa\xce",  # MH_MAGIC (BE)
-    b"\xca\xfe\xba\xbe",  # FAT_MAGIC
-    b"\xbe\xba\xfe\xca",  # FAT_CIGAM
-}
-
-FORBIDDEN_SKIKO_PREFIXES = (
-    "skiko-awt-runtime-all",
-    "skiko-awt-runtime-linux-",
-    "skiko-awt-runtime-windows-",
-    "skiko-awt-runtime-macos-x64",
-)
-
-
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as fh:
-        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
-            h.update(chunk)
-    return h.hexdigest()
+LC_BUILD_VERSION = 0x32
+PLATFORM_MACOS = 1
 
 
 def _redact_cmd(cmd: list[str]) -> str:
@@ -113,28 +75,27 @@ def run_cmd(cmd: list[str], *, env: dict[str, str] | None = None, desc: str = ""
         print(proc.stderr.strip(), flush=True)
 
 
-def is_macho_file(path: Path) -> bool:
-    if path.is_symlink() or not path.is_file():
-        return False
-    try:
-        with path.open("rb") as fh:
-            magic = fh.read(4)
-        return magic in MACHO_MAGICS
-    except OSError:
-        return False
+def format_macho_version(packed: int) -> str:
+    major = (packed >> 16) & 0xFFFF
+    minor = (packed >> 8) & 0xFF
+    patch = packed & 0xFF
+    return f"{major}.{minor}.{patch}" if patch else f"{major}.{minor}"
 
 
-def assert_macho_arm64(
+def assert_macho_arm64_macos(
     path: Path,
     *,
-    expected_filetype: int | None = None,
+    expected_filetype: int = MH_EXECUTE,
+    require_macos_platform: bool = True,
     require_signature: bool = False,
-) -> tuple[int, int, int]:
+) -> dict[str, object]:
+    """Validate a 64-bit little-endian ARM64 Mach-O image and return parsed metadata."""
     if not path.is_file():
         raise AssertionError(f"Missing Mach-O binary: {path}")
     data = path.read_bytes()
     if len(data) < 32:
         raise AssertionError(f"Truncated 64-bit Mach-O binary ({len(data)} B): {path}")
+
     magic, cputype, _cpusubtype, filetype, ncmds, sizeofcmds, _flags, _reserved = struct.unpack_from(
         "<IIIIIIII", data, 0
     )
@@ -142,223 +103,173 @@ def assert_macho_arm64(
         raise AssertionError(f"{path}: expected 64-bit LE Mach-O magic 0x{MH_MAGIC_64:08X}, got 0x{magic:08X}")
     if cputype != CPU_TYPE_ARM64:
         raise AssertionError(f"{path}: expected ARM64 cputype 0x{CPU_TYPE_ARM64:08X}, got 0x{cputype:08X}")
-    if expected_filetype is not None and filetype != expected_filetype:
+    if filetype != expected_filetype:
         raise AssertionError(f"{path}: expected Mach-O filetype {expected_filetype}, got {filetype}")
 
-    if require_signature:
-        has_sig = False
-        off = 32
-        end = min(len(data), 32 + sizeofcmds)
-        for _ in range(ncmds):
-            if off + 8 > end:
-                raise AssertionError(f"{path}: truncated Mach-O load command at offset {off}")
-            cmd, cmdsize = struct.unpack_from("<II", data, off)
-            if cmdsize < 8 or off + cmdsize > end:
-                raise AssertionError(f"{path}: invalid Mach-O load command size {cmdsize} at offset {off}")
-            if cmd == LC_CODE_SIGNATURE:
-                if cmdsize < 16 or off + 16 > len(data):
-                    raise AssertionError(f"{path}: truncated LC_CODE_SIGNATURE at offset {off}")
-                dataoff, datasize = struct.unpack_from("<II", data, off + 8)
-                if datasize > 0 and dataoff + datasize <= len(data):
-                    has_sig = True
-            off += cmdsize
-        if not has_sig:
-            raise AssertionError(f"{path}: missing valid LC_CODE_SIGNATURE (0x1D) with datasize > 0")
+    end = 32 + sizeofcmds
+    if end > len(data):
+        raise AssertionError(f"{path}: Mach-O load commands extend past EOF ({end} > {len(data)})")
 
-    return magic, cputype, filetype
+    build_versions: list[tuple[int, int, int]] = []
+    valid_sig: tuple[int, int] | None = None
+    off = 32
+    for _ in range(ncmds):
+        if off + 8 > end:
+            raise AssertionError(f"{path}: truncated Mach-O load command header at offset {off}")
+        cmd, cmdsize = struct.unpack_from("<II", data, off)
+        if cmdsize < 8 or off + cmdsize > end:
+            raise AssertionError(f"{path}: invalid Mach-O load command size {cmdsize} at offset {off}")
+        if cmd == LC_BUILD_VERSION:
+            if cmdsize < 24:
+                raise AssertionError(f"{path}: truncated LC_BUILD_VERSION (size={cmdsize}) at offset {off}")
+            platform, minos, sdk = struct.unpack_from("<III", data, off + 8)
+            build_versions.append((platform, minos, sdk))
+        elif cmd == LC_CODE_SIGNATURE:
+            if cmdsize < 16:
+                raise AssertionError(f"{path}: truncated LC_CODE_SIGNATURE (size={cmdsize}) at offset {off}")
+            dataoff, datasize = struct.unpack_from("<II", data, off + 8)
+            if datasize > 0 and dataoff + datasize <= len(data):
+                valid_sig = (dataoff, datasize)
+        off += cmdsize
 
+    if off != end:
+        raise AssertionError(f"{path}: inconsistent Mach-O load command table size ({off} != {end})")
 
-def validate_skiko_jars(app_jars_dir: Path) -> Path:
-    if not app_jars_dir.is_dir():
-        raise AssertionError(f"Missing app JAR directory: {app_jars_dir}")
-    jars = sorted(app_jars_dir.glob("*.jar"))
-    if not jars:
-        raise AssertionError(f"No JARs found in {app_jars_dir}")
-
-    forbidden = [
-        j.name for j in jars
-        if any(j.name.startswith(prefix) for prefix in FORBIDDEN_SKIKO_PREFIXES)
-    ]
-    if forbidden:
-        raise AssertionError(f"Forbidden non-macos-arm64 Skiko JARs present in {app_jars_dir}: {forbidden}")
-
-    macos_skiko_jars = [j for j in jars if j.name.startswith("skiko-awt-runtime-macos-arm64-")]
-    if len(macos_skiko_jars) != 1:
-        raise AssertionError(
-            f"Expected exactly 1 skiko-awt-runtime-macos-arm64-*.jar in {app_jars_dir}, "
-            f"found {[j.name for j in macos_skiko_jars]}"
-        )
-
-    skiko_jar = macos_skiko_jars[0]
-    with zipfile.ZipFile(skiko_jar) as zf:
-        dylib_entries = [name for name in zf.namelist() if name.endswith("libskiko-macos-arm64.dylib")]
-        if not dylib_entries:
-            raise AssertionError(f"{skiko_jar.name} does not contain libskiko-macos-arm64.dylib")
-        dylib_hdr = zf.read(dylib_entries[0])[:16]
-        magic, cputype, _, _ = struct.unpack("<IIII", dylib_hdr)
-        if magic != MH_MAGIC_64 or cputype != CPU_TYPE_ARM64:
+    if require_macos_platform:
+        if not build_versions:
+            raise AssertionError(f"{path}: missing LC_BUILD_VERSION (0x32) load command")
+        macos_versions = [bv for bv in build_versions if bv[0] == PLATFORM_MACOS]
+        if not macos_versions:
+            found_plats = [bv[0] for bv in build_versions]
             raise AssertionError(
-                f"{skiko_jar.name}:{dylib_entries[0]} is not Mach-O ARM64 "
-                f"(magic=0x{magic:08X}, cputype=0x{cputype:08X})"
+                f"{path}: LC_BUILD_VERSION platform mismatch (expected {PLATFORM_MACOS} macOS, found {found_plats})"
             )
-    return skiko_jar
+
+    if require_signature and valid_sig is None:
+        raise AssertionError(f"{path}: missing valid LC_CODE_SIGNATURE (0x1D) with datasize > 0 in bounds")
+
+    return {
+        "magic": magic,
+        "cputype": cputype,
+        "filetype": filetype,
+        "size": len(data),
+        "build_versions": build_versions,
+        "code_signature": valid_sig,
+    }
 
 
-def ensure_macos_jdk_archive(cache_dir: Path) -> Path:
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    archive = cache_dir / MACOS_JDK_FILENAME
-    if archive.is_file():
-        digest = sha256_file(archive)
-        if digest == MACOS_JDK_SHA256:
-            print(f"[cache] Verified {archive.name} (SHA-256 OK)", flush=True)
-            return archive
-        print(f"[cache] Checksum mismatch on cached {archive.name} ({digest}); re-downloading...", flush=True)
-        archive.unlink()
-
-    print(f"[fetch] Downloading {MACOS_JDK_URL} ...", flush=True)
-    req = urllib.request.Request(MACOS_JDK_URL, headers={"User-Agent": "opuix-macos-packager/1.0"})
-    tmp_path = archive.with_suffix(archive.suffix + ".part")
-    with urllib.request.urlopen(req, timeout=300) as resp, tmp_path.open("wb") as out:
-        shutil.copyfileobj(resp, out, length=1024 * 1024)
-    digest = sha256_file(tmp_path)
-    if digest != MACOS_JDK_SHA256:
-        tmp_path.unlink(missing_ok=True)
-        raise RuntimeError(
-            f"SHA-256 verification failed for {MACOS_JDK_FILENAME}: "
-            f"got {digest}, expected {MACOS_JDK_SHA256}"
+def resolve_input_binary(binary_arg: str | None, bin_dir_arg: str | None, app_name: str) -> Path:
+    if binary_arg and bin_dir_arg:
+        raise ValueError("Pass only one of --binary or --bin-dir, not both")
+    if binary_arg:
+        p = Path(binary_arg).expanduser().resolve()
+        if not p.is_file():
+            raise FileNotFoundError(f"Input binary does not exist: {p}")
+        return p
+    if bin_dir_arg:
+        bdir = Path(bin_dir_arg).expanduser().resolve()
+        if not bdir.is_dir():
+            raise FileNotFoundError(f"Input --bin-dir does not exist: {bdir}")
+        for name in (f"{app_name}.kexe", app_name):
+            cand = bdir / name
+            if cand.is_file():
+                return cand
+        kexes = sorted(p for p in bdir.glob("*.kexe") if p.is_file())
+        if len(kexes) == 1:
+            return kexes[0]
+        files = sorted(p for p in bdir.iterdir() if p.is_file() and not p.name.endswith(".dSYM"))
+        if len(files) == 1:
+            return files[0]
+        raise FileNotFoundError(
+            f"Could not uniquely locate executable for {app_name!r} inside {bdir} "
+            f"(candidates: {[p.name for p in files]})"
         )
-    tmp_path.replace(archive)
-    print(f"[fetch] Saved and verified {archive} ({archive.stat().st_size:,} B)", flush=True)
-    return archive
+    raise ValueError("Assembly mode requires either --binary <path> or --bin-dir <dir>")
 
 
-def resolve_tool(candidates: list[str], env_var: str | None = None) -> str:
-    if env_var:
-        from_env = os.environ.get(env_var)
-        if from_env and Path(from_env).exists():
-            return from_env
-    for name in candidates:
+def parse_resource_dir_spec(spec: str) -> tuple[str, Path]:
+    """Parse `<[dest_subdir=]src_dir>` into `(relative_dest_subdir, resolved_src_dir)`."""
+    if "=" in spec:
+        raw_sub, raw_src = spec.split("=", 1)
+        sub = raw_sub.strip().replace("\\", "/").strip("/")
+        if sub:
+            parts = Path(sub).parts
+            if any(part in ("", ".", "..") for part in parts) or Path(sub).is_absolute():
+                raise ValueError(f"Unsafe resource destination subdir in --resource-dir: {spec!r}")
+    else:
+        sub = ""
+        raw_src = spec
+    src = Path(raw_src.strip()).expanduser().resolve()
+    if not src.is_dir():
+        raise FileNotFoundError(f"Resource directory does not exist: {src} (from --resource-dir {spec!r})")
+    return sub, src
+
+
+def parse_plist_key_spec(spec: str) -> tuple[str, object]:
+    """Parse `KEY=VALUE`, converting `true`/`false` to booleans."""
+    if "=" not in spec:
+        raise ValueError(f"Invalid --plist-key {spec!r}: expected KEY=VALUE")
+    key, raw_val = spec.split("=", 1)
+    key = key.strip()
+    if not key:
+        raise ValueError(f"Empty key in --plist-key {spec!r}")
+    low = raw_val.strip().lower()
+    if low == "true":
+        return key, True
+    if low == "false":
+        return key, False
+    return key, raw_val
+
+
+def validate_safe_rel_path(raw: str, flag_name: str) -> Path:
+    norm = raw.strip().replace("\\", "/")
+    if not norm or norm.startswith("/"):
+        raise ValueError(f"Invalid {flag_name} {raw!r}: must be a non-empty relative path")
+    p = Path(norm)
+    if p.is_absolute() or any(part == ".." for part in p.parts):
+        raise ValueError(f"Unsafe {flag_name} {raw!r}: parent traversal is not allowed")
+    return p
+
+
+def resolve_strip_tool() -> str:
+    env_bin = (os.environ.get("LLVM_STRIP_BIN") or "").strip()
+    if env_bin and Path(env_bin).is_file():
+        return env_bin
+    for name in ("llvm-strip-18", "llvm-strip", "llvm-strip-19", "llvm-strip-20", "llvm-strip-21"):
         found = shutil.which(name)
         if found:
             return found
-    raise RuntimeError(f"Required tool not found in PATH: {candidates}")
-
-
-def resolve_jlink() -> str:
-    java_home = os.environ.get("JAVA_HOME")
-    if java_home:
-        candidate = Path(java_home) / "bin" / "jlink"
-        if candidate.is_file():
-            return str(candidate)
-    return resolve_tool(["jlink"])
-
-
-def build_jlink_runtime(jdk_archive: Path, runtime_dir: Path, bundle_id: str) -> None:
-    runtime_contents = runtime_dir / "Contents"
-    runtime_home = runtime_contents / "Home"
-    if runtime_dir.exists():
-        shutil.rmtree(runtime_dir)
-    runtime_contents.mkdir(parents=True, exist_ok=True)
-
-    with tempfile.TemporaryDirectory(prefix="opuix_macos_jdk_") as tmp_str:
-        tmp_dir = Path(tmp_str)
-        print(f"[extract] Extracting jmods from {jdk_archive.name} ...", flush=True)
-        with tarfile.open(jdk_archive, "r:gz") as tf:
-            jmod_members = [m for m in tf.getmembers() if "/Contents/Home/jmods" in m.name or m.name.endswith("/jmods")]
-            if not jmod_members:
-                raise RuntimeError(f"No Contents/Home/jmods found in {jdk_archive.name}")
-            tf.extractall(path=tmp_dir, members=jmod_members, filter="data")
-
-        jmods_candidates = list(tmp_dir.glob("*/Contents/Home/jmods"))
-        if not jmods_candidates:
-            raise RuntimeError(f"Could not locate extracted Contents/Home/jmods in {tmp_dir}")
-        jmods_dir = jmods_candidates[0]
-
-        jlink_bin = resolve_jlink()
-        run_cmd(
-            [
-                jlink_bin,
-                "--module-path",
-                str(jmods_dir),
-                "--add-modules",
-                JLINK_MODULES,
-                "--strip-debug",
-                "--no-man-pages",
-                "--no-header-files",
-                "--compress=zip-9",
-                "--output",
-                str(runtime_home),
-            ],
-            desc="cross-jlink macOS arm64 runtime",
-        )
-
-    # Prune auxiliary CLI binaries (e.g. keytool) while preserving bin/java for the native launcher.
-    bin_dir = runtime_home / "bin"
-    if bin_dir.is_dir():
-        for item in sorted(bin_dir.iterdir()):
-            if item.is_file() and item.name != "java":
-                item.unlink()
-    assert_macho_arm64(bin_dir / "java", expected_filetype=MH_EXECUTE)
-
-    # Standard macOS JDK runtime bundle layout expects Contents/MacOS/libjli.dylib matching CFBundleExecutable.
-    libjli_src = runtime_home / "lib" / "libjli.dylib"
-    if libjli_src.is_file():
-        runtime_macos = runtime_contents / "MacOS"
-        runtime_macos.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(libjli_src, runtime_macos / "libjli.dylib")
-
-    runtime_plist = {
-        "CFBundleDevelopmentRegion": "English",
-        "CFBundleExecutable": "libjli.dylib",
-        "CFBundleIdentifier": f"{bundle_id}.runtime",
-        "CFBundleInfoDictionaryVersion": "6.0",
-        "CFBundleName": "OpuixGallery Runtime",
-        "CFBundlePackageType": "BNDL",
-        "CFBundleShortVersionString": MACOS_JDK_VERSION,
-        "CFBundleSignature": "????",
-        "CFBundleVersion": MACOS_JDK_VERSION,
-    }
-    with (runtime_contents / "Info.plist").open("wb") as fh:
-        plistlib.dump(runtime_plist, fh, fmt=plistlib.FMT_XML, sort_keys=True)
-
-
-def compile_launcher(launcher_src: Path, output_bin: Path) -> None:
-    sdkroot = os.environ.get("MACOSX_SDKROOT") or os.environ.get("SDKROOT")
-    if not sdkroot or not Path(sdkroot).is_dir():
-        raise RuntimeError(
-            "MACOSX_SDKROOT (or SDKROOT) must point to a valid macOS SDK directory "
-            f"(got {sdkroot!r})"
-        )
-    clang = resolve_tool(["clang-18", "clang"])
-    output_bin.parent.mkdir(parents=True, exist_ok=True)
-    run_cmd(
-        [
-            clang,
-            f"--target=arm64-apple-macos{MIN_MACOS_VERSION}",
-            "-isysroot",
-            sdkroot,
-            f"-mmacosx-version-min={MIN_MACOS_VERSION}",
-            "-fuse-ld=lld",
-            "-Os",
-            "-std=c11",
-            "-Wall",
-            "-Wextra",
-            "-Wl,-dead_strip",
-            "-o",
-            str(output_bin),
-            str(launcher_src),
-        ],
-        desc="cross-compile arm64 launcher",
+    raise RuntimeError(
+        "Required Mach-O strip tool not found in PATH (expected llvm-strip-18 or llvm-strip; "
+        "set LLVM_STRIP_BIN or pass --strip-mode none)"
     )
-    strip_bin = shutil.which("llvm-strip-18") or shutil.which("llvm-strip")
-    if strip_bin:
-        run_cmd([strip_bin, str(output_bin)], desc="strip arm64 launcher")
-    output_bin.chmod(output_bin.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
 
-def sign_nested_runtime(runtime_dir: Path, entitlements: Path) -> None:
-    rcodesign = resolve_tool(["rcodesign"], env_var="RCODESIGN_BIN")
-    # Strip RCODESIGN_BIN from subprocess environment to avoid conflicts inside rcodesign.
+def strip_executable(exe_path: Path, strip_mode: str) -> None:
+    if strip_mode == "none":
+        return
+    strip_bin = resolve_strip_tool()
+    if strip_mode == "local":
+        run_cmd([strip_bin, "-x", str(exe_path)], desc="strip local symbols (llvm-strip -x)")
+    elif strip_mode == "all":
+        run_cmd([strip_bin, str(exe_path)], desc="strip executable (llvm-strip)")
+    else:
+        raise ValueError(f"Unsupported --strip-mode {strip_mode!r}")
+
+
+def resolve_rcodesign() -> str:
+    for env_var in ("RCODESIGN_BIN", "IOS_ON_LINUX_RCODESIGN"):
+        val = (os.environ.get(env_var) or "").strip()
+        if val and Path(val).is_file():
+            return val
+    found = shutil.which("rcodesign")
+    if found:
+        return found
+    raise RuntimeError("Required signing tool 'rcodesign' not found in PATH (set RCODESIGN_BIN)")
+
+
+def sign_app_bundle(app_bundle: Path, entitlements: Path | None) -> None:
+    rcodesign = resolve_rcodesign()
     sign_env = {k: v for k, v in os.environ.items() if k != "RCODESIGN_BIN"}
 
     p12_b64 = os.environ.get("MACOS_CERT_P12_BASE64", "").strip()
@@ -367,60 +278,25 @@ def sign_nested_runtime(runtime_dir: Path, entitlements: Path) -> None:
     p12_tmp: Path | None = None
     p12_pwd_tmp: Path | None = None
     try:
-        base_args = [rcodesign, "sign"]
+        cmd = [rcodesign, "sign"]
         if p12_b64:
-            fd, p12_name = tempfile.mkstemp(prefix="opuix_cert_", suffix=".p12")
+            fd, p12_name = tempfile.mkstemp(prefix="macos_cert_", suffix=".p12")
             os.close(fd)
             p12_tmp = Path(p12_name)
             p12_tmp.chmod(0o600)
             p12_tmp.write_bytes(base64.b64decode(p12_b64))
-            base_args.extend(["--p12-file", str(p12_tmp), "--code-signature-flags", "runtime"])
+            cmd.extend(["--p12-file", str(p12_tmp), "--code-signature-flags", "runtime"])
             if p12_pwd:
-                pwd_fd, pwd_name = tempfile.mkstemp(prefix="opuix_cert_pwd_", suffix=".txt")
+                pwd_fd, pwd_name = tempfile.mkstemp(prefix="macos_cert_pwd_", suffix=".txt")
                 os.close(pwd_fd)
                 p12_pwd_tmp = Path(pwd_name)
                 p12_pwd_tmp.chmod(0o600)
                 p12_pwd_tmp.write_bytes(p12_pwd.encode("utf-8"))
-                base_args.extend(["--p12-password-file", str(p12_pwd_tmp)])
-
-        runtime_home = runtime_dir / "Contents" / "Home"
-        if not runtime_home.is_dir():
-            raise RuntimeError(f"Missing runtime home directory: {runtime_home}")
-
-        # 1. Sign all nested Mach-O shared libraries (*.dylib, *.jnilib) under Contents/runtime
-        libs = sorted(
-            p for p in runtime_dir.rglob("*")
-            if p.suffix in {".dylib", ".jnilib"} and is_macho_file(p)
-        )
-        print(f"[sign] Signing {len(libs)} runtime Mach-O libraries bottom-up ...", flush=True)
-        for lib in libs:
-            run_cmd([*base_args, str(lib)], env=sign_env, desc=f"sign {lib.name}")
-
-        # 2. Sign lib/jspawnhelper and bin/* Mach-O executables with JVM entitlements
-        exec_targets: list[Path] = []
-        jspawn = runtime_home / "lib" / "jspawnhelper"
-        if is_macho_file(jspawn):
-            exec_targets.append(jspawn)
-        bin_dir = runtime_home / "bin"
-        if bin_dir.is_dir():
-            for item in sorted(bin_dir.iterdir()):
-                if is_macho_file(item):
-                    exec_targets.append(item)
-
-        print(f"[sign] Signing {len(exec_targets)} runtime Mach-O executables with entitlements ...", flush=True)
-        for exe in exec_targets:
-            run_cmd(
-                [*base_args, "--entitlements-xml-file", str(entitlements), str(exe)],
-                env=sign_env,
-                desc=f"sign {exe.name}",
-            )
-
-        # 3. Sign the nested runtime bundle itself
-        run_cmd(
-            [*base_args, str(runtime_dir)],
-            env=sign_env,
-            desc="sign Contents/runtime bundle",
-        )
+                cmd.extend(["--p12-password-file", str(p12_pwd_tmp)])
+        if entitlements is not None:
+            cmd.extend(["--entitlements-xml-file", str(entitlements)])
+        cmd.append(str(app_bundle))
+        run_cmd(cmd, env=sign_env, desc=f"sign {app_bundle.name}")
     finally:
         if p12_tmp is not None:
             p12_tmp.unlink(missing_ok=True)
@@ -428,33 +304,37 @@ def sign_nested_runtime(runtime_dir: Path, entitlements: Path) -> None:
             p12_pwd_tmp.unlink(missing_ok=True)
 
 
-def write_app_info_plist(
+def write_info_plist(
     *,
     app_name: str,
     display_name: str,
     bundle_id: str,
-    package_version: str,
+    version: str,
+    build_version: str,
+    min_macos: str,
+    icon_filename: str | None,
+    extra_keys: dict[str, object],
     destinations: list[Path],
 ) -> None:
-    plist_data = {
+    plist_data: dict[str, object] = {
         "CFBundleDevelopmentRegion": "en",
         "CFBundleDisplayName": display_name,
         "CFBundleExecutable": app_name,
-        "CFBundleIconFile": f"{app_name}.icns",
         "CFBundleIdentifier": bundle_id,
         "CFBundleInfoDictionaryVersion": "6.0",
         "CFBundleName": app_name,
         "CFBundlePackageType": "APPL",
-        "CFBundleShortVersionString": package_version,
+        "CFBundleShortVersionString": version,
         "CFBundleSignature": "????",
-        "CFBundleVersion": package_version,
-        "LSMinimumSystemVersion": MIN_MACOS_VERSION,
+        "CFBundleVersion": build_version,
+        "LSMinimumSystemVersion": min_macos,
         "NSHighResolutionCapable": True,
-        "NSMicrophoneUsageDescription": (
-            "Opuix Gallery uses the microphone to demonstrate live voice dictation and waveform controls."
-        ),
         "NSSupportsAutomaticGraphicsSwitching": True,
     }
+    if icon_filename:
+        plist_data["CFBundleIconFile"] = icon_filename
+    plist_data.update(extra_keys)
+
     for dest in destinations:
         dest.parent.mkdir(parents=True, exist_ok=True)
         with dest.open("wb") as fh:
@@ -462,12 +342,16 @@ def write_app_info_plist(
 
 
 def build_standalone_dmg(app_bundle: Path, dmg_out: Path, volume_name: str) -> None:
-    """Optional standalone Linux UDIF DMG builder using genisoimage/mkfs.hfsplus + dmg tool."""
+    """Optional standalone Linux UDIF DMG builder using genisoimage/mkisofs + dmg tool."""
     dmg_tool = shutil.which("dmg")
     if not dmg_tool:
-        raise RuntimeError("Standalone --build-dmg requires 'dmg' tool (provided by darwinkit setup-toolchain)")
+        raise RuntimeError("Standalone --build-dmg requires 'dmg' tool in PATH")
+    geniso = shutil.which("genisoimage") or shutil.which("mkisofs")
+    if not geniso:
+        raise RuntimeError("Standalone --build-dmg requires 'genisoimage' or 'mkisofs' in PATH")
+
     dmg_out.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="opuix_dmg_") as tmp_str:
+    with tempfile.TemporaryDirectory(prefix="macos_dmg_") as tmp_str:
         tmp_dir = Path(tmp_str)
         staging = tmp_dir / "stage"
         staging.mkdir()
@@ -475,42 +359,204 @@ def build_standalone_dmg(app_bundle: Path, dmg_out: Path, volume_name: str) -> N
         os.symlink("/Applications", staging / "Applications")
 
         raw_img = tmp_dir / "raw.img"
-        geniso = shutil.which("genisoimage") or shutil.which("mkisofs")
-        if geniso:
-            run_cmd(
-                [geniso, "-V", volume_name, "-D", "-R", "-apple", "-no-pad", "-o", str(raw_img), str(staging)],
-                desc="build HFS+/ISO staging image",
-            )
-        else:
-            raise RuntimeError("Standalone --build-dmg requires genisoimage or mkisofs in PATH")
+        run_cmd(
+            [geniso, "-V", volume_name, "-D", "-R", "-apple", "-no-pad", "-o", str(raw_img), str(staging)],
+            desc="build HFS+/ISO staging image",
+        )
         run_cmd([dmg_tool, "build", str(raw_img), str(dmg_out)], desc="compress UDIF DMG")
 
 
-def verify_all(app_bundle: Path, dmg_path: Path) -> None:
-    print(f"=== Verifying macOS arm64 artifacts: app={app_bundle}, dmg={dmg_path} ===", flush=True)
+def assemble_app_bundle(args: argparse.Namespace) -> Path:
+    for required_attr, flag in (
+        ("app_name", "--app-name"),
+        ("bundle_id", "--bundle-id"),
+        ("version", "--version"),
+        ("out_dir", "--out-dir"),
+    ):
+        val = getattr(args, required_attr, None)
+        if not val or not str(val).strip():
+            raise ValueError(f"Assembly mode requires {flag}")
 
-    # 1. Native launcher is 64-bit Mach-O ARM64 executable with valid LC_CODE_SIGNATURE
-    launcher = app_bundle / "Contents" / "MacOS" / "OpuixGallery"
-    m1, c1, f1 = assert_macho_arm64(launcher, expected_filetype=MH_EXECUTE, require_signature=True)
-    print(f"  [PASS] Launcher Mach-O ARM64 + LC_CODE_SIGNATURE: {launcher} (magic=0x{m1:08X}, cpu=0x{c1:08X}, type={f1})")
+    app_name = str(args.app_name).strip()
+    if "/" in app_name or "\\" in app_name or app_name in (".", ".."):
+        raise ValueError(f"Invalid --app-name: {app_name!r}")
+    display_name = (args.display_name or app_name).strip()
+    volume_name = (args.volume_name or display_name).strip()
+    bundle_id = str(args.bundle_id).strip()
+    version = str(args.version).strip()
+    build_version = (args.build_version or version).strip()
+    min_macos = str(args.min_macos).strip()
+    if not re.fullmatch(r"[0-9]+\.[0-9]+(\.[0-9]+)?", min_macos):
+        raise ValueError(f"Invalid --min-macos version {min_macos!r} (expected e.g. 13.0)")
 
-    # 2. Embedded jlink java binary is 64-bit Mach-O ARM64 executable with valid LC_CODE_SIGNATURE
-    java_bin = app_bundle / "Contents" / "runtime" / "Contents" / "Home" / "bin" / "java"
-    m2, c2, f2 = assert_macho_arm64(java_bin, expected_filetype=MH_EXECUTE, require_signature=True)
-    print(f"  [PASS] Runtime java Mach-O ARM64 + LC_CODE_SIGNATURE: {java_bin} (magic=0x{m2:08X}, cpu=0x{c2:08X}, type={f2})")
+    input_binary = resolve_input_binary(args.binary, args.bin_dir, app_name)
+    pre_meta = assert_macho_arm64_macos(
+        input_binary,
+        expected_filetype=MH_EXECUTE,
+        require_macos_platform=True,
+        require_signature=False,
+    )
+    print(
+        f"[input] Validated ARM64 macOS executable {input_binary.name} "
+        f"({pre_meta['size']:,} B)",
+        flush=True,
+    )
 
-    # 3. Contents/app/ contains skiko-awt-runtime-macos-arm64-*.jar (with libskiko-macos-arm64.dylib)
-    #    and zero linux-*/windows-*/runtime-all-* Skiko JARs
-    skiko_jar = validate_skiko_jars(app_bundle / "Contents" / "app")
-    print(f"  [PASS] Skiko runtime JAR verified: {skiko_jar.name} ({skiko_jar.stat().st_size:,} B)")
+    icon_path: Path | None = None
+    if args.icon:
+        icon_path = Path(args.icon).expanduser().resolve()
+        if not icon_path.is_file():
+            raise FileNotFoundError(f"Missing --icon file: {icon_path}")
 
-    # 4. DMG has valid 512-byte UDIF koly trailer (version 4) and size >= 20 MiB
+    entitlements_path: Path | None = None
+    if args.entitlements:
+        entitlements_path = Path(args.entitlements).expanduser().resolve()
+        if not entitlements_path.is_file():
+            raise FileNotFoundError(f"Missing --entitlements file: {entitlements_path}")
+
+    resource_specs = [parse_resource_dir_spec(s) for s in (args.resource_dir or [])]
+    extra_plist: dict[str, object] = {}
+    for kv in args.plist_key or []:
+        k, v = parse_plist_key_spec(kv)
+        extra_plist[k] = v
+
+    out_dir = Path(args.out_dir).expanduser().resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    app_bundle = out_dir / f"{app_name}.app"
+    if app_bundle.exists():
+        shutil.rmtree(app_bundle)
+
+    contents_dir = app_bundle / "Contents"
+    macos_dir = contents_dir / "MacOS"
+    resources_dir = contents_dir / "Resources"
+    macos_dir.mkdir(parents=True, exist_ok=True)
+    resources_dir.mkdir(parents=True, exist_ok=True)
+
+    # 1. Copy executable, strip according to --strip-mode, and chmod 0o755
+    exe_path = macos_dir / app_name
+    shutil.copy2(input_binary, exe_path)
+    strip_executable(exe_path, args.strip_mode)
+    exe_path.chmod(0o755)
+
+    # 2. Copy optional icon
+    icon_filename: str | None = None
+    if icon_path is not None:
+        icon_filename = f"{app_name}.icns"
+        shutil.copy2(icon_path, resources_dir / icon_filename)
+
+    # 3. Copy repeatable resource directories
+    for dest_subdir, src_dir in resource_specs:
+        target_dir = (resources_dir / dest_subdir) if dest_subdir else resources_dir
+        target_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(src_dir, target_dir, dirs_exist_ok=True)
+        print(f"[resources] Copied {src_dir} -> {target_dir}", flush=True)
+
+    # 4. Write PkgInfo + Info.plist (both inside bundle and as sibling in out_dir)
+    (contents_dir / "PkgInfo").write_bytes(b"APPL????")
+    write_info_plist(
+        app_name=app_name,
+        display_name=display_name,
+        bundle_id=bundle_id,
+        version=version,
+        build_version=build_version,
+        min_macos=min_macos,
+        icon_filename=icon_filename,
+        extra_keys=extra_plist,
+        destinations=[contents_dir / "Info.plist", out_dir / "Info.plist"],
+    )
+
+    # 5. Optional signing and standalone DMG creation
+    if args.sign:
+        sign_app_bundle(app_bundle, entitlements_path)
+
+    if args.build_dmg:
+        build_standalone_dmg(app_bundle, Path(args.build_dmg).expanduser().resolve(), volume_name)
+
+    final_size = exe_path.stat().st_size
+    print(
+        f"[done] Assembled {app_bundle} "
+        f"(executable={exe_path.name}, {final_size:,} B / {final_size / 1024 / 1024:.2f} MiB)",
+        flush=True,
+    )
+    return app_bundle
+
+
+def verify_all(
+    app_bundle: Path,
+    dmg_path: Path,
+    *,
+    min_dmg_mib: float = 6.0,
+    max_dmg_mib: float = 26.0,
+    expect_resources: list[str] | None = None,
+) -> None:
+    print(f"=== Verifying native macOS arm64 artifacts: app={app_bundle}, dmg={dmg_path} ===", flush=True)
+
+    if not app_bundle.is_dir():
+        raise AssertionError(f"Missing .app bundle directory: {app_bundle}")
+
+    # 1. Read CFBundleExecutable dynamically from Contents/Info.plist
+    info_plist_path = app_bundle / "Contents" / "Info.plist"
+    if not info_plist_path.is_file():
+        raise AssertionError(f"Missing Contents/Info.plist: {info_plist_path}")
+    with info_plist_path.open("rb") as fh:
+        plist_data = plistlib.load(fh)
+    exec_name = plist_data.get("CFBundleExecutable")
+    if not isinstance(exec_name, str) or not exec_name.strip():
+        raise AssertionError(f"Contents/Info.plist missing non-empty string CFBundleExecutable: {info_plist_path}")
+    exec_name = exec_name.strip()
+
+    # 2. Verify main Mach-O ARM64 executable + LC_BUILD_VERSION(platform==1) + LC_CODE_SIGNATURE(0x1D)
+    exe_path = app_bundle / "Contents" / "MacOS" / exec_name
+    meta = assert_macho_arm64_macos(
+        exe_path,
+        expected_filetype=MH_EXECUTE,
+        require_macos_platform=True,
+        require_signature=True,
+    )
+    bv = [b for b in meta["build_versions"] if b[0] == PLATFORM_MACOS][0]
+    sig_off, sig_size = meta["code_signature"]
+    print(
+        f"  [PASS] Executable Mach-O ARM64 + macOS LC_BUILD_VERSION + LC_CODE_SIGNATURE: {exe_path} "
+        f"({meta['size'] / 1024 / 1024:.2f} MiB, minos={format_macho_version(bv[1])}, "
+        f"sdk={format_macho_version(bv[2])}, sig={sig_size:,} B @ 0x{sig_off:X})",
+        flush=True,
+    )
+
+    # 3. Assert NO Contents/runtime and ZERO *.jar files inside .app
+    runtime_path = app_bundle / "Contents" / "runtime"
+    if runtime_path.exists() or runtime_path.is_symlink():
+        raise AssertionError(f"Unexpected JVM runtime directory present in native .app: {runtime_path}")
+    jars = sorted(str(p.relative_to(app_bundle)) for p in app_bundle.rglob("*.jar"))
+    if jars:
+        raise AssertionError(f"Unexpected JAR files inside native .app ({len(jars)} found): {jars[:10]}")
+    print("  [PASS] Native bundle hygiene verified: no Contents/runtime and 0 *.jar files", flush=True)
+
+    # 4. Check all --expect-resource paths inside .app/Contents/Resources/ (or relative to .app)
+    for raw_rel in expect_resources or []:
+        rel = validate_safe_rel_path(raw_rel, "--expect-resource")
+        cand_res = app_bundle / "Contents" / "Resources" / rel
+        cand_app = app_bundle / rel
+        if cand_res.exists():
+            print(f"  [PASS] Expected resource present: Contents/Resources/{rel.as_posix()}", flush=True)
+        elif cand_app.exists():
+            print(f"  [PASS] Expected resource present: {rel.as_posix()}", flush=True)
+        else:
+            raise AssertionError(
+                f"Missing expected resource {raw_rel!r}: checked {cand_res} and {cand_app}"
+            )
+
+    # 5. Check DMG size bounds [min_dmg_mib, max_dmg_mib] and UDIF koly v4 trailer
+    if min_dmg_mib < 0 or max_dmg_mib <= 0 or min_dmg_mib > max_dmg_mib:
+        raise ValueError(f"Invalid DMG size bounds: [{min_dmg_mib}, {max_dmg_mib}] MiB")
     if not dmg_path.is_file():
         raise AssertionError(f"Missing DMG file: {dmg_path}")
     dmg_size = dmg_path.stat().st_size
-    if dmg_size < MIN_DMG_BYTES:
+    dmg_mib = dmg_size / (1024 * 1024)
+    if dmg_size < 512:
+        raise AssertionError(f"DMG truncated (< 512 B): {dmg_path} ({dmg_size} B)")
+    if dmg_mib < min_dmg_mib or dmg_mib > max_dmg_mib:
         raise AssertionError(
-            f"DMG too small ({dmg_size:,} B = {dmg_size / 1024 / 1024:.2f} MiB < 20.00 MiB): {dmg_path}"
+            f"DMG size out of bounds ({dmg_mib:.2f} MiB not in [{min_dmg_mib:.2f}, {max_dmg_mib:.2f}] MiB): {dmg_path}"
         )
     with dmg_path.open("rb") as fh:
         fh.seek(-512, os.SEEK_END)
@@ -523,118 +569,96 @@ def verify_all(app_bundle: Path, dmg_path: Path) -> None:
         )
     print(
         f"  [PASS] UDIF DMG verified: {dmg_path} "
-        f"({dmg_size:,} B / {dmg_size / 1024 / 1024:.2f} MiB, koly v{version}, hdr={header_size} B)"
+        f"({dmg_size:,} B / {dmg_mib:.2f} MiB in [{min_dmg_mib:.2f}, {max_dmg_mib:.2f}] MiB, "
+        f"koly v{version}, hdr={header_size} B)",
+        flush=True,
     )
-    print("ALL 4 PHASE-2 MACOS ARTIFACT ASSERTIONS PASSED.", flush=True)
-
-
-def assemble_app_bundle(args: argparse.Namespace) -> Path:
-    stage_dir = Path(args.stage_dir).resolve()
-    out_dir = Path(args.out_dir).resolve()
-    icon_path = Path(args.icon).resolve()
-    launcher_src = Path(args.launcher_src).resolve()
-    entitlements = Path(args.entitlements).resolve()
-    jdk_cache_dir = Path(args.jdk_cache_dir).expanduser().resolve()
-
-    metadata_path = stage_dir / "metadata.json"
-    if not metadata_path.is_file():
-        raise RuntimeError(f"Missing staged metadata.json: {metadata_path}")
-    metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
-
-    app_name = metadata["appName"]
-    display_name = metadata.get("displayName", "Opuix Gallery")
-    bundle_id = metadata["bundleId"]
-    package_version = metadata["packageVersion"]
-
-    stage_app_dir = stage_dir / "app"
-    skiko_jar = validate_skiko_jars(stage_app_dir)
-    print(f"[stage] Validated staged app JARs ({skiko_jar.name} intact)", flush=True)
-
-    if not icon_path.is_file():
-        raise RuntimeError(f"Missing macOS icon file: {icon_path}")
-    if not launcher_src.is_file():
-        raise RuntimeError(f"Missing launcher C source: {launcher_src}")
-    if not entitlements.is_file():
-        raise RuntimeError(f"Missing entitlements plist: {entitlements}")
-
-    jdk_archive = ensure_macos_jdk_archive(jdk_cache_dir)
-
-    out_dir.mkdir(parents=True, exist_ok=True)
-    app_bundle = out_dir / f"{app_name}.app"
-    if app_bundle.exists():
-        shutil.rmtree(app_bundle)
-
-    contents_dir = app_bundle / "Contents"
-    macos_dir = contents_dir / "MacOS"
-    resources_dir = contents_dir / "Resources"
-    app_dir = contents_dir / "app"
-    runtime_dir = contents_dir / "runtime"
-
-    for d in (macos_dir, resources_dir, app_dir):
-        d.mkdir(parents=True, exist_ok=True)
-
-    # 1. Cross-link macOS arm64 JRE runtime
-    build_jlink_runtime(jdk_archive, runtime_dir, bundle_id)
-
-    # 2. Cross-compile native arm64 Mach-O launcher
-    compile_launcher(launcher_src, macos_dir / app_name)
-
-    # 3. Copy staged JARs intact into Contents/app/
-    jar_count = 0
-    for jar in sorted(stage_app_dir.glob("*.jar")):
-        shutil.copy2(jar, app_dir / jar.name)
-        jar_count += 1
-    print(f"[copy] Copied {jar_count} JARs into {app_dir}", flush=True)
-
-    # 4. Copy icon & write PkgInfo + Info.plist (plus sibling copy for package-macos input)
-    shutil.copy2(icon_path, resources_dir / f"{app_name}.icns")
-    (contents_dir / "PkgInfo").write_bytes(b"APPL????")
-    write_app_info_plist(
-        app_name=app_name,
-        display_name=display_name,
-        bundle_id=bundle_id,
-        package_version=package_version,
-        destinations=[contents_dir / "Info.plist", out_dir / "Info.plist"],
-    )
-
-    # 5. Sign nested runtime Mach-O binaries bottom-up
-    sign_nested_runtime(runtime_dir, entitlements)
-
-    if args.build_dmg:
-        build_standalone_dmg(app_bundle, Path(args.build_dmg).resolve(), display_name)
-
-    print(f"[done] Assembled {app_bundle}", flush=True)
-    return app_bundle
+    print("ALL NATIVE MACOS ARM64 ARTIFACT ASSERTIONS PASSED.", flush=True)
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Linux -> macOS arm64 .app/.dmg packager and verifier for Opuix Gallery."
+        description="Project-agnostic Linux -> macOS arm64 native .app / .dmg packager and verifier."
     )
-    parser.add_argument("--stage-dir", default="gallery/build/macos-linux-stage")
-    parser.add_argument("--out-dir", default="gallery/build/macos-linux-out")
-    parser.add_argument("--icon", default="gallery/icons/OpuixGallery.icns")
-    parser.add_argument("--launcher-src", default="tools/macos_jvm_launcher.c")
-    parser.add_argument("--entitlements", default="tools/macos_entitlements.plist")
-    parser.add_argument("--jdk-cache-dir", default="~/.cache/opuix-macos-jdk")
-    parser.add_argument("--build-dmg", default=None, help="Optional standalone output DMG path")
-    parser.add_argument("--verify-all", action="store_true", help="Verify assembled .app and .dmg")
-    parser.add_argument("--app", default=None, help=".app bundle path for --verify-all")
-    parser.add_argument("--dmg", default=None, help=".dmg path for --verify-all")
+
+    asm = parser.add_argument_group("assembly options")
+    asm.add_argument("--binary", default=None, help="Path to compiled macOS arm64 Mach-O executable")
+    asm.add_argument("--bin-dir", default=None, help="Directory containing compiled macOS arm64 executable (e.g. MyApp.kexe)")
+    asm.add_argument("--app-name", default=None, help="Application bundle/executable name (e.g. MyApp)")
+    asm.add_argument("--display-name", default=None, help="CFBundleDisplayName (defaults to --app-name)")
+    asm.add_argument("--volume-name", default=None, help="DMG volume label for --build-dmg (defaults to --display-name)")
+    asm.add_argument("--bundle-id", default=None, help="CFBundleIdentifier (e.g. com.example.app)")
+    asm.add_argument("--version", default=None, help="CFBundleShortVersionString (e.g. 1.0.0)")
+    asm.add_argument("--build-version", default=None, help="CFBundleVersion (defaults to --version)")
+    asm.add_argument("--min-macos", default="13.0", help="LSMinimumSystemVersion (default: 13.0)")
+    asm.add_argument("--out-dir", default=None, help="Output directory for <AppName>.app and sibling Info.plist")
+    asm.add_argument("--icon", default=None, help="Optional .icns icon path copied to Contents/Resources/<app-name>.icns")
+    asm.add_argument(
+        "--resource-dir",
+        action="append",
+        default=[],
+        metavar="[DEST_SUBDIR=]SRC_DIR",
+        help="Repeatable resource directory to copy into Contents/Resources/[DEST_SUBDIR]",
+    )
+    asm.add_argument(
+        "--plist-key",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="Repeatable Info.plist entry (parses true/false booleans)",
+    )
+    asm.add_argument(
+        "--strip-mode",
+        choices=("local", "all", "none"),
+        default="local",
+        help="Executable symbol stripping mode: local (llvm-strip -x, default), all, or none",
+    )
+    asm.add_argument("--sign", action="store_true", help="Sign assembled .app bundle with rcodesign")
+    asm.add_argument("--entitlements", default=None, help="Optional entitlements XML plist path (used with --sign)")
+    asm.add_argument("--build-dmg", default=None, help="Optional standalone output UDIF .dmg path")
+
+    ver = parser.add_argument_group("verification options")
+    ver.add_argument("--verify-all", action="store_true", help="Verify assembled .app bundle and .dmg image")
+    ver.add_argument("--app", default=None, help=".app bundle path for --verify-all")
+    ver.add_argument("--dmg", default=None, help=".dmg path for --verify-all")
+    ver.add_argument("--min-dmg-mib", type=float, default=6.0, help="Minimum expected DMG size in MiB (default: 6.0)")
+    ver.add_argument("--max-dmg-mib", type=float, default=26.0, help="Maximum expected DMG size in MiB (default: 26.0)")
+    ver.add_argument(
+        "--expect-resource",
+        action="append",
+        default=[],
+        metavar="REL_PATH",
+        help="Repeatable relative path expected inside .app/Contents/Resources/ (or relative to .app)",
+    )
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    if args.verify_all:
+    if args.verify_all and not (args.binary or args.bin_dir or args.app_name or args.out_dir):
         if not args.app or not args.dmg:
             raise SystemExit("--verify-all requires both --app and --dmg")
-        verify_all(Path(args.app).resolve(), Path(args.dmg).resolve())
+        verify_all(
+            Path(args.app).expanduser().resolve(),
+            Path(args.dmg).expanduser().resolve(),
+            min_dmg_mib=args.min_dmg_mib,
+            max_dmg_mib=args.max_dmg_mib,
+            expect_resources=args.expect_resource,
+        )
         return 0
 
     app_bundle = assemble_app_bundle(args)
-    if args.build_dmg:
-        verify_all(app_bundle, Path(args.build_dmg).resolve())
+    if args.verify_all:
+        dmg_target = args.dmg or args.build_dmg
+        if not dmg_target:
+            raise SystemExit("--verify-all requires --dmg (or --build-dmg)")
+        verify_all(
+            app_bundle,
+            Path(dmg_target).expanduser().resolve(),
+            min_dmg_mib=args.min_dmg_mib,
+            max_dmg_mib=args.max_dmg_mib,
+            expect_resources=args.expect_resource,
+        )
     return 0
 
 

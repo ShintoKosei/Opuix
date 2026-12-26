@@ -6,11 +6,11 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-An architecturally restrained, zero-Material3 component library authored directly atop `androidx.compose.foundation` for **Android**, **Desktop JVM** (Windows, macOS, Linux), and **WebAssembly** (`wasmJs`). Built around four-tier warm neutral surfaces, calibrated dual-axis variable typography, a pure-Kotlin OKLCH Monet color engine, and critically damped 120Hz spring physics.
+An architecturally restrained, zero-Material3 component library authored directly atop `androidx.compose.foundation` for **Android**, **Desktop JVM** (Windows, Linux, macOS), **macOS Native** (`macosArm64`), and **WebAssembly** (`wasmJs`). Built around four-tier warm neutral surfaces, calibrated dual-axis variable typography, a pure-Kotlin OKLCH Monet color engine, and critically damped 120Hz spring physics.
 
 [![CI](https://github.com/ShintoKosei/Opuix/actions/workflows/ci.yml/badge.svg)](https://github.com/ShintoKosei/Opuix/actions/workflows/ci.yml)
-[![Kotlin](https://img.shields.io/badge/Kotlin-2.1.10-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
-[![Compose Multiplatform](https://img.shields.io/badge/Compose%20Multiplatform-1.7.3-4285F4?logo=jetpackcompose&logoColor=white)](https://www.jetbrains.com/compose-multiplatform/)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
+[![Compose Multiplatform](https://img.shields.io/badge/Compose%20Multiplatform-1.13.0-4285F4?logo=jetpackcompose&logoColor=white)](https://www.jetbrains.com/compose-multiplatform/)
 [![Docs](https://img.shields.io/badge/Docs-opuix.nl8526.com-D97757)](https://opuix.nl8526.com)
 [![License](https://img.shields.io/badge/License-Apache--2.0-blue)](LICENSE)
 
@@ -21,9 +21,9 @@ An architecturally restrained, zero-Material3 component library authored directl
 ## Supported Platforms
 
 ![Android](https://img.shields.io/badge/Android-API%2026%2B%20APK-3DDC84?logo=android&logoColor=white)
-![Windows](https://img.shields.io/badge/Windows-Desktop%20JVM%20(.msi)-0078D4?logo=windows&logoColor=white)
-![macOS](https://img.shields.io/badge/macOS-Desktop%20JVM%20(.dmg)-000000?logo=apple&logoColor=white)
-![Linux](https://img.shields.io/badge/Linux-Desktop%20JVM%20(.deb)-FCC624?logo=linux&logoColor=black)
+![Windows](https://img.shields.io/badge/Windows-Slim%20Fat%20JAR-0078D4?logo=windows&logoColor=white)
+![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon%20Native%20(.dmg)-000000?logo=apple&logoColor=white)
+![Linux](https://img.shields.io/badge/Linux-Slim%20Fat%20JAR-FCC624?logo=linux&logoColor=black)
 ![Web](https://img.shields.io/badge/Web-WebAssembly%20(Wasm)-654FF0?logo=webassembly&logoColor=white)
 
 ## Live Demo, Documentation & Releases
@@ -85,7 +85,7 @@ includeBuild("../Opuix") {
 
 // build.gradle.kts
 dependencies {
-    implementation("com.nl8526.opuix:opuix:0.1.0")
+    implementation("com.nl8526.opuix:opuix:0.1.2")
 }
 ```
 
@@ -133,14 +133,31 @@ fun App() {
 
 ---
 
-## Running the Showcase Gallery (`:gallery`)
+## Running the Showcase Gallery (`:gallery` & `:androidApp`)
+
+### Prebuilt Release Artifacts
+
+```bash
+# Windows x64 slim runnable Fat JAR (requires JDK 17+)
+java -jar opuix-v0.1.2-windows-x64.jar
+
+# Linux x64 slim runnable Fat JAR (requires JDK 17+)
+java -jar opuix-v0.1.2-linux-x64.jar
+
+# macOS Apple Silicon (arm64): mount opuix-v0.1.2-macos-arm64.dmg (native Kotlin/Native binary, no JDK required)
+```
+
+### Building from Source
 
 ```bash
 # Desktop JVM (1280×800 responsive window)
 ./gradlew :gallery:run
 
 # Android Debug APK
-./gradlew :gallery:assembleDebug
+./gradlew :androidApp:assembleDebug
+
+# macOS Apple Silicon (macosArm64) klib compilation
+./gradlew :opuix:compileKotlinMacosArm64 :gallery:compileKotlinMacosArm64
 
 # WebAssembly Browser Demo
 ./gradlew :gallery:wasmJsBrowserDistribution
@@ -152,8 +169,8 @@ fun App() {
 # Verify bundled variable fonts, licenses, and 100% CJK glyph coverage
 python tools/build_fonts.py --verify-only
 
-# Unit & token invariant tests + Android & Desktop builds
-./gradlew :opuix:desktopTest :gallery:compileKotlinDesktop :gallery:assembleDebug
+# Unit & token invariant tests + Android, Desktop & macOS arm64 builds
+./gradlew :opuix:desktopTest :opuix:compileKotlinMacosArm64 :gallery:compileKotlinDesktop :gallery:compileKotlinMacosArm64 :androidApp:assembleDebug
 
 # Local VitePress v2 documentation preview
 cd docs && bun install && bun run docs:dev
