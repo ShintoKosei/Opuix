@@ -640,9 +640,7 @@ fun SuperBottomSheet(
     val dismissThresholdPx = with(density) { 96.dp.toPx() }
     val dismissVelocityPx = with(density) { 720.dp.toPx() }
     val maxUpwardStretchPx = with(density) { 16.dp.toPx() }
-    var dragOffsetPx by remember { mutableFloatStateOf(0f) }
-    var isDragging by remember { mutableStateOf(false) }
-    var dismissedByDrag by remember { mutableStateOf(false) }
+    val dragState = remember { SuperBottomSheetDragState() }
     var wasVisible by remember { mutableStateOf(visible) }
     var lastTitle by remember { mutableStateOf<String?>(null) }
     var lastDescription by remember { mutableStateOf<String?>(null) }
@@ -671,12 +669,11 @@ fun SuperBottomSheet(
     val resolvedPrimaryActionText = effectivePrimaryActionText?.takeIf {
         it.isNotBlank() && (onPrimaryAction != null || (!visible && hadPrimaryAction))
     }
-    val currentVisible by rememberUpdatedState(visible)
     val currentOnDismissRequest by rememberUpdatedState(onDismissRequest)
     val currentOnExitComplete by rememberUpdatedState(onExitComplete)
     val animatedDragOffsetPx by animateFloatAsState(
-        targetValue = dragOffsetPx,
-        animationSpec = if (isDragging || !visible || dismissedByDrag) {
+        targetValue = dragState.dragOffsetPx,
+        animationSpec = if (dragState.isDragging || !visible || dragState.dismissedByDrag) {
             snap()
         } else {
             OpuixMotion.springDefaultSpatial(0.5f)
@@ -687,9 +684,7 @@ fun SuperBottomSheet(
     LaunchedEffect(visible) {
         if (visible) {
             wasVisible = true
-            dragOffsetPx = 0f
-            isDragging = false
-            dismissedByDrag = false
+            dragState.reset()
         }
     }
 
@@ -717,271 +712,38 @@ fun SuperBottomSheet(
     val hostStatusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
     val sheetOverlay: @Composable () -> Unit = {
-        val colors = OpuixTheme.colors
-        val sheetShape = topCornerShape
-            ?: if (heroTopRadius) OpuixTheme.shapes.sheetHeroTop else OpuixTheme.shapes.sheetTop
-        val effectiveNavBarBottom = maxOf(
-            hostNavBarBottom,
-            WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+        SuperBottomSheetOverlay(
+            visible = visible,
+            transitionState = transitionState,
+            dragState = dragState,
+            animatedDragOffsetPx = animatedDragOffsetPx,
+            dismissThresholdPx = dismissThresholdPx,
+            dismissVelocityPx = dismissVelocityPx,
+            maxUpwardStretchPx = maxUpwardStretchPx,
+            hostNavBarBottom = hostNavBarBottom,
+            hostMandatoryBottom = hostMandatoryBottom,
+            hostImeBottom = hostImeBottom,
+            hostStatusTop = hostStatusTop,
+            onDismissRequest = onDismissRequest,
+            dismissOnClickOutside = dismissOnClickOutside,
+            heroTopRadius = heroTopRadius,
+            topCornerShape = topCornerShape,
+            containerColor = containerColor,
+            showDragHandle = showDragHandle,
+            centerTitle = centerTitle,
+            headerLeading = headerLeading,
+            effectiveTitle = effectiveTitle,
+            effectiveDescription = effectiveDescription,
+            resolvedPrimaryActionText = resolvedPrimaryActionText,
+            onPrimaryAction = onPrimaryAction,
+            effectiveSecondaryActionText = effectiveSecondaryActionText,
+            onSecondaryAction = onSecondaryAction,
+            maxHeightFraction = maxHeightFraction,
+            topClearance = topClearance,
+            fillMaxHeight = fillMaxHeight,
+            scrollableContent = scrollableContent,
+            content = content,
         )
-        val effectiveGestureBottom = maxOf(
-            hostMandatoryBottom,
-            WindowInsets.mandatorySystemGestures.asPaddingValues().calculateBottomPadding(),
-        )
-        val effectiveImeBottom = maxOf(
-            hostImeBottom,
-            WindowInsets.ime.asPaddingValues().calculateBottomPadding(),
-        )
-        val isImeOpen = effectiveImeBottom > effectiveNavBarBottom + 24.dp
-        val sysBottom = maxOf(effectiveNavBarBottom, effectiveGestureBottom)
-        val bottomContentPadding = when {
-            isImeOpen -> 14.dp
-            sysBottom > 0.dp -> sysBottom + 16.dp
-            else -> 20.dp
-        }
-        Box(modifier = Modifier.fillMaxSize()) {
-            AnimatedVisibility(
-                visibleState = transitionState,
-                enter = OpuixMotion.scrimEnter(),
-                exit = OpuixMotion.scrimExit(),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            val dragOff = animatedDragOffsetPx
-                            alpha = if (dragOff > 0f) {
-                                (1f - dragOff / (dismissThresholdPx * 2.5f)).coerceIn(0.15f, 1f)
-                            } else {
-                                1f
-                            }
-                        }
-                        .background(colors.scrim)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {
-                                if (visible && dismissOnClickOutside) onDismissRequest()
-                            },
-                        ),
-                )
-            }
-
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(bottom = if (isImeOpen) effectiveImeBottom else 0.dp),
-                contentAlignment = Alignment.BottomCenter,
-            ) {
-                val statusTop = maxOf(
-                    hostStatusTop,
-                    WindowInsets.statusBars.asPaddingValues().calculateTopPadding(),
-                )
-                val effectiveTopClearance = if (isImeOpen) maxOf(topClearance, 56.dp) else topClearance
-                val sheetMaxHeight = minOf(
-                    maxHeight * maxHeightFraction.coerceIn(0.35f, 0.96f),
-                    maxHeight - statusTop - effectiveTopClearance,
-                ).coerceAtLeast(180.dp)
-
-                AnimatedVisibility(
-                    visibleState = transitionState,
-                    enter = OpuixMotion.sheetEnter(),
-                    exit = slideOutVertically(
-                        animationSpec = tween(
-                            durationMillis = 250,
-                            easing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f),
-                        ),
-                        targetOffsetY = { it },
-                    ),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .widthIn(max = 540.dp)
-                            .fillMaxWidth()
-                            .then(
-                                if (fillMaxHeight) {
-                                    Modifier.height(sheetMaxHeight)
-                                } else {
-                                    Modifier.heightIn(max = sheetMaxHeight)
-                                },
-                            )
-                        .animateContentSize(
-                            animationSpec = spring(dampingRatio = 0.92f, stiffness = 680f),
-                        )
-                        .offset { IntOffset(0, animatedDragOffsetPx.roundToInt()) }
-                        .pointerInput(dismissThresholdPx, dismissVelocityPx) {
-                            val velocityTracker = VelocityTracker()
-                            detectVerticalDragGestures(
-                                onDragStart = {
-                                    if (!currentVisible || dismissedByDrag) return@detectVerticalDragGestures
-                                    isDragging = true
-                                    velocityTracker.resetTracking()
-                                },
-                                onDragEnd = {
-                                    if (!currentVisible || dismissedByDrag) {
-                                        isDragging = false
-                                        return@detectVerticalDragGestures
-                                    }
-                                    isDragging = false
-                                    val velocityY = velocityTracker.calculateVelocity().y
-                                    if (dragOffsetPx > dismissThresholdPx || velocityY > dismissVelocityPx) {
-                                        dismissedByDrag = true
-                                        onDismissRequest()
-                                    } else {
-                                        dragOffsetPx = 0f
-                                    }
-                                },
-                                onDragCancel = {
-                                    isDragging = false
-                                    if (currentVisible && !dismissedByDrag) {
-                                        dragOffsetPx = 0f
-                                    }
-                                },
-                                onVerticalDrag = { change, dragAmount ->
-                                    if (!currentVisible || dismissedByDrag) return@detectVerticalDragGestures
-                                    change.consume()
-                                    velocityTracker.addPosition(change.uptimeMillis, change.position)
-                                    val next = dragOffsetPx + dragAmount
-                                    dragOffsetPx = if (next < 0f) {
-                                        // Gentle damped upward rubber-band resistance
-                                        (next * 0.25f).coerceAtLeast(-maxUpwardStretchPx)
-                                    } else {
-                                        next
-                                    }
-                                },
-                            )
-                        }
-                        .clip(sheetShape)
-                        .background(containerColor, sheetShape)
-                        .then(
-                            if (colors.isDark) {
-                                Modifier.border(1.dp, colors.borderSubtle, sheetShape)
-                            } else {
-                                Modifier
-                            },
-                        )
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {},
-                        )
-                        .padding(
-                            start = 20.dp,
-                            end = 20.dp,
-                            top = if (showDragHandle) 8.dp else 18.dp,
-                            bottom = bottomContentPadding,
-                        ),
-                ) {
-                    if (showDragHandle) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 16.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(width = 32.dp, height = 4.dp)
-                                    .clip(OpuixTheme.shapes.pill)
-                                    .background(colors.borderStrong),
-                            )
-                        }
-                    }
-
-                    if (headerLeading != null || !effectiveTitle.isNullOrBlank()) {
-                        AnimatedContent(
-                            targetState = effectiveTitle,
-                            transitionSpec = {
-                                fadeIn(tween(160)) togetherWith fadeOut(tween(110))
-                            },
-                            label = "sheetHeader",
-                        ) { animatedTitle ->
-                            if (headerLeading != null || centerTitle) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(bottom = if (!effectiveDescription.isNullOrBlank() || content != null) 8.dp else 0.dp),
-                                ) {
-                                    if (headerLeading != null) {
-                                        Box(modifier = Modifier.align(Alignment.CenterStart)) {
-                                            headerLeading()
-                                        }
-                                    }
-                                    if (!animatedTitle.isNullOrBlank()) {
-                                        Text(
-                                            text = animatedTitle,
-                                            style = OpuixTheme.typography.headline,
-                                            color = colors.textPrimary,
-                                            modifier = Modifier.align(
-                                                if (centerTitle) Alignment.Center else Alignment.CenterStart,
-                                            ),
-                                        )
-                                    }
-                                }
-                            } else if (!animatedTitle.isNullOrBlank()) {
-                                Text(
-                                    text = animatedTitle,
-                                    style = OpuixTheme.typography.headline,
-                                    color = colors.textPrimary,
-                                )
-                            }
-                        }
-                    }
-                    if (!effectiveDescription.isNullOrBlank()) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = effectiveDescription,
-                            style = OpuixTheme.typography.bodyMedium,
-                            color = colors.textSecondary,
-                        )
-                    }
-                    if (content != null) {
-                        Spacer(Modifier.height(if (isImeOpen) 12.dp else 16.dp))
-                        if (scrollableContent) {
-                            val bodyScrollState = rememberScrollState()
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f, fill = fillMaxHeight)
-                                    .verticalScroll(bodyScrollState),
-                            ) {
-                                content()
-                            }
-                        } else {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f, fill = fillMaxHeight),
-                            ) {
-                                content()
-                            }
-                        }
-                    }
-                    if (resolvedPrimaryActionText != null || !effectiveSecondaryActionText.isNullOrBlank()) {
-                        Spacer(Modifier.height(if (isImeOpen) 16.dp else 22.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (resolvedPrimaryActionText != null) {
-                                Button(
-                                    text = resolvedPrimaryActionText,
-                                    onClick = { onPrimaryAction?.invoke() },
-                                    variant = ButtonVariant.Primary,
-                                    fullWidth = true,
-                                )
-                            }
-                            if (!effectiveSecondaryActionText.isNullOrBlank()) {
-                                Button(
-                                    text = effectiveSecondaryActionText,
-                                    onClick = onSecondaryAction ?: onDismissRequest,
-                                    variant = ButtonVariant.Ghost,
-                                    fullWidth = true,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-            }
-        }
     }
 
     if (portal != null) {
@@ -1018,6 +780,356 @@ fun SuperBottomSheet(
             ),
         ) {
             sheetOverlay()
+        }
+    }
+}
+
+private class SuperBottomSheetDragState {
+    var dragOffsetPx by mutableFloatStateOf(0f)
+    var isDragging by mutableStateOf(false)
+    var dismissedByDrag by mutableStateOf(false)
+
+    fun reset() {
+        dragOffsetPx = 0f
+        isDragging = false
+        dismissedByDrag = false
+    }
+}
+
+@Composable
+private fun SuperBottomSheetOverlay(
+    visible: Boolean,
+    transitionState: MutableTransitionState<Boolean>,
+    dragState: SuperBottomSheetDragState,
+    animatedDragOffsetPx: Float,
+    dismissThresholdPx: Float,
+    dismissVelocityPx: Float,
+    maxUpwardStretchPx: Float,
+    hostNavBarBottom: Dp,
+    hostMandatoryBottom: Dp,
+    hostImeBottom: Dp,
+    hostStatusTop: Dp,
+    onDismissRequest: () -> Unit,
+    dismissOnClickOutside: Boolean,
+    heroTopRadius: Boolean,
+    topCornerShape: Shape?,
+    containerColor: Color,
+    showDragHandle: Boolean,
+    centerTitle: Boolean,
+    headerLeading: (@Composable () -> Unit)?,
+    effectiveTitle: String?,
+    effectiveDescription: String?,
+    resolvedPrimaryActionText: String?,
+    onPrimaryAction: (() -> Unit)?,
+    effectiveSecondaryActionText: String?,
+    onSecondaryAction: (() -> Unit)?,
+    maxHeightFraction: Float,
+    topClearance: Dp,
+    fillMaxHeight: Boolean,
+    scrollableContent: Boolean,
+    content: (@Composable ColumnScope.() -> Unit)?,
+) {
+    val colors = OpuixTheme.colors
+    val currentVisible by rememberUpdatedState(visible)
+    val currentOnDismissRequest by rememberUpdatedState(onDismissRequest)
+    val sheetShape = topCornerShape
+        ?: if (heroTopRadius) OpuixTheme.shapes.sheetHeroTop else OpuixTheme.shapes.sheetTop
+    val effectiveNavBarBottom = maxOf(
+        hostNavBarBottom,
+        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+    )
+    val effectiveGestureBottom = maxOf(
+        hostMandatoryBottom,
+        WindowInsets.mandatorySystemGestures.asPaddingValues().calculateBottomPadding(),
+    )
+    val effectiveImeBottom = maxOf(
+        hostImeBottom,
+        WindowInsets.ime.asPaddingValues().calculateBottomPadding(),
+    )
+    val isImeOpen = effectiveImeBottom > effectiveNavBarBottom + 24.dp
+    val sysBottom = maxOf(effectiveNavBarBottom, effectiveGestureBottom)
+    val bottomContentPadding = when {
+        isImeOpen -> 14.dp
+        sysBottom > 0.dp -> sysBottom + 16.dp
+        else -> 20.dp
+    }
+    Box(modifier = Modifier.fillMaxSize()) {
+        AnimatedVisibility(
+            visibleState = transitionState,
+            enter = OpuixMotion.scrimEnter(),
+            exit = OpuixMotion.scrimExit(),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val dragOff = animatedDragOffsetPx
+                        alpha = if (dragOff > 0f) {
+                            (1f - dragOff / (dismissThresholdPx * 2.5f)).coerceIn(0.15f, 1f)
+                        } else {
+                            1f
+                        }
+                    }
+                    .background(colors.scrim)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {
+                            if (visible && dismissOnClickOutside) onDismissRequest()
+                        },
+                    ),
+            )
+        }
+
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = if (isImeOpen) effectiveImeBottom else 0.dp),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            val statusTop = maxOf(
+                hostStatusTop,
+                WindowInsets.statusBars.asPaddingValues().calculateTopPadding(),
+            )
+            val effectiveTopClearance = if (isImeOpen) maxOf(topClearance, 56.dp) else topClearance
+            val sheetMaxHeight = minOf(
+                maxHeight * maxHeightFraction.coerceIn(0.35f, 0.96f),
+                maxHeight - statusTop - effectiveTopClearance,
+            ).coerceAtLeast(180.dp)
+
+            AnimatedVisibility(
+                visibleState = transitionState,
+                enter = OpuixMotion.sheetEnter(),
+                exit = slideOutVertically(
+                    animationSpec = tween(
+                        durationMillis = 250,
+                        easing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f),
+                    ),
+                    targetOffsetY = { it },
+                ),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 540.dp)
+                        .fillMaxWidth()
+                        .then(
+                            if (fillMaxHeight) {
+                                Modifier.height(sheetMaxHeight)
+                            } else {
+                                Modifier.heightIn(max = sheetMaxHeight)
+                            },
+                        )
+                        .animateContentSize(
+                            animationSpec = spring(dampingRatio = 0.92f, stiffness = 680f),
+                        )
+                        .offset { IntOffset(0, animatedDragOffsetPx.roundToInt()) }
+                        .pointerInput(dismissThresholdPx, dismissVelocityPx) {
+                            val velocityTracker = VelocityTracker()
+                            detectVerticalDragGestures(
+                                onDragStart = {
+                                    if (!currentVisible || dragState.dismissedByDrag) return@detectVerticalDragGestures
+                                    dragState.isDragging = true
+                                    velocityTracker.resetTracking()
+                                },
+                                onDragEnd = {
+                                    if (!currentVisible || dragState.dismissedByDrag) {
+                                        dragState.isDragging = false
+                                        return@detectVerticalDragGestures
+                                    }
+                                    dragState.isDragging = false
+                                    val velocityY = velocityTracker.calculateVelocity().y
+                                    if (dragState.dragOffsetPx > dismissThresholdPx || velocityY > dismissVelocityPx) {
+                                        dragState.dismissedByDrag = true
+                                        currentOnDismissRequest()
+                                    } else {
+                                        dragState.dragOffsetPx = 0f
+                                    }
+                                },
+                                onDragCancel = {
+                                    dragState.isDragging = false
+                                    if (currentVisible && !dragState.dismissedByDrag) {
+                                        dragState.dragOffsetPx = 0f
+                                    }
+                                },
+                                onVerticalDrag = { change, dragAmount ->
+                                    if (!currentVisible || dragState.dismissedByDrag) return@detectVerticalDragGestures
+                                    change.consume()
+                                    velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                    val next = dragState.dragOffsetPx + dragAmount
+                                    dragState.dragOffsetPx = if (next < 0f) {
+                                        // Gentle damped upward rubber-band resistance
+                                        (next * 0.25f).coerceAtLeast(-maxUpwardStretchPx)
+                                    } else {
+                                        next
+                                    }
+                                },
+                            )
+                        }
+                        .clip(sheetShape)
+                        .background(containerColor, sheetShape)
+                        .then(
+                            if (colors.isDark) {
+                                Modifier.border(1.dp, colors.borderSubtle, sheetShape)
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        )
+                        .padding(
+                            start = 20.dp,
+                            end = 20.dp,
+                            top = if (showDragHandle) 8.dp else 18.dp,
+                            bottom = bottomContentPadding,
+                        ),
+                ) {
+                    SuperBottomSheetBody(
+                        showDragHandle = showDragHandle,
+                        headerLeading = headerLeading,
+                        centerTitle = centerTitle,
+                        effectiveTitle = effectiveTitle,
+                        effectiveDescription = effectiveDescription,
+                        isImeOpen = isImeOpen,
+                        scrollableContent = scrollableContent,
+                        fillMaxHeight = fillMaxHeight,
+                        content = content,
+                        resolvedPrimaryActionText = resolvedPrimaryActionText,
+                        onPrimaryAction = onPrimaryAction,
+                        effectiveSecondaryActionText = effectiveSecondaryActionText,
+                        onSecondaryAction = onSecondaryAction,
+                        onDismissRequest = onDismissRequest,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.SuperBottomSheetBody(
+    showDragHandle: Boolean,
+    headerLeading: (@Composable () -> Unit)?,
+    centerTitle: Boolean,
+    effectiveTitle: String?,
+    effectiveDescription: String?,
+    isImeOpen: Boolean,
+    scrollableContent: Boolean,
+    fillMaxHeight: Boolean,
+    content: (@Composable ColumnScope.() -> Unit)?,
+    resolvedPrimaryActionText: String?,
+    onPrimaryAction: (() -> Unit)?,
+    effectiveSecondaryActionText: String?,
+    onSecondaryAction: (() -> Unit)?,
+    onDismissRequest: () -> Unit,
+) {
+    val colors = OpuixTheme.colors
+    if (showDragHandle) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(width = 32.dp, height = 4.dp)
+                    .clip(OpuixTheme.shapes.pill)
+                    .background(colors.borderStrong),
+            )
+        }
+    }
+
+    if (headerLeading != null || !effectiveTitle.isNullOrBlank()) {
+        AnimatedContent(
+            targetState = effectiveTitle,
+            transitionSpec = {
+                fadeIn(tween(160)) togetherWith fadeOut(tween(110))
+            },
+            label = "sheetHeader",
+        ) { animatedTitle ->
+            if (headerLeading != null || centerTitle) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = if (!effectiveDescription.isNullOrBlank() || content != null) 8.dp else 0.dp),
+                ) {
+                    if (headerLeading != null) {
+                        Box(modifier = Modifier.align(Alignment.CenterStart)) {
+                            headerLeading()
+                        }
+                    }
+                    if (!animatedTitle.isNullOrBlank()) {
+                        Text(
+                            text = animatedTitle,
+                            style = OpuixTheme.typography.headline,
+                            color = colors.textPrimary,
+                            modifier = Modifier.align(
+                                if (centerTitle) Alignment.Center else Alignment.CenterStart,
+                            ),
+                        )
+                    }
+                }
+            } else if (!animatedTitle.isNullOrBlank()) {
+                Text(
+                    text = animatedTitle,
+                    style = OpuixTheme.typography.headline,
+                    color = colors.textPrimary,
+                )
+            }
+        }
+    }
+    if (!effectiveDescription.isNullOrBlank()) {
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = effectiveDescription,
+            style = OpuixTheme.typography.bodyMedium,
+            color = colors.textSecondary,
+        )
+    }
+    if (content != null) {
+        Spacer(Modifier.height(if (isImeOpen) 12.dp else 16.dp))
+        if (scrollableContent) {
+            val bodyScrollState = rememberScrollState()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = fillMaxHeight)
+                    .verticalScroll(bodyScrollState),
+            ) {
+                content()
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = fillMaxHeight),
+            ) {
+                content()
+            }
+        }
+    }
+    if (resolvedPrimaryActionText != null || !effectiveSecondaryActionText.isNullOrBlank()) {
+        Spacer(Modifier.height(if (isImeOpen) 16.dp else 22.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (resolvedPrimaryActionText != null) {
+                Button(
+                    text = resolvedPrimaryActionText,
+                    onClick = { onPrimaryAction?.invoke() },
+                    variant = ButtonVariant.Primary,
+                    fullWidth = true,
+                )
+            }
+            if (!effectiveSecondaryActionText.isNullOrBlank()) {
+                Button(
+                    text = effectiveSecondaryActionText,
+                    onClick = onSecondaryAction ?: onDismissRequest,
+                    variant = ButtonVariant.Ghost,
+                    fullWidth = true,
+                )
+            }
         }
     }
 }

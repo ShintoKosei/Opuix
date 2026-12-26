@@ -1,24 +1,33 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import org.jetbrains.compose.desktop.application.tasks.AbstractJLinkTask
+import org.jetbrains.compose.desktop.application.tasks.AbstractProguardTask
 import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
-import org.jetbrains.kotlin.gradle.targets.js.binaryen.BinaryenExec
-import java.util.Properties
+import org.jetbrains.kotlin.gradle.targets.wasm.binaryen.BinaryenExec
+import java.io.File
+import java.util.zip.Deflater
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
-    alias(libs.plugins.androidApplication)
+    alias(libs.plugins.androidKotlinMultiplatformLibrary)
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
 }
 
-val opuixVersion: String = providers.gradleProperty("opuixVersion").orElse("0.1.0").get()
-val desktopPackageVersion: String = providers.gradleProperty("desktopPackageVersion").orElse("1.0.0").get()
+val desktopPackageVersion: String = providers.gradleProperty("desktopPackageVersion").orElse("1.1.1").get()
 
 kotlin {
-    androidTarget {
-        compilerOptions {
-            jvmTarget.set(JvmTarget.JVM_17)
+    android {
+        namespace = "com.nl8526.opuix.gallery.shared"
+        compileSdk {
+            version = release(37) {
+                minorApiLevel = 2
+            }
         }
+        minSdk = 26
     }
 
     jvm("desktop") {
@@ -29,7 +38,7 @@ kotlin {
 
     @OptIn(ExperimentalWasmDsl::class)
     wasmJs {
-        moduleName = "opuixDemo"
+        outputModuleName.set("opuixDemo")
         browser {
             commonWebpackConfig {
                 outputFileName = "opuix-demo.js"
@@ -40,98 +49,26 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            implementation(project(":opuix"))
-            implementation(compose.runtime)
-            implementation(compose.foundation)
-            implementation(compose.animation)
-            implementation(compose.ui)
+            api(project(":opuix"))
+            implementation(libs.compose.runtime)
+            implementation(libs.compose.foundation)
+            implementation(libs.compose.animation)
+            implementation(libs.compose.ui)
         }
-        androidMain.dependencies {
-            implementation(libs.androidx.activity.compose)
-        }
-        val desktopMain by getting {
+        named("desktopMain") {
             dependencies {
-                implementation(compose.desktop.currentOs)
+                implementation(libs.compose.foundation)
             }
         }
-        val wasmJsMain by getting {
+        named("wasmJsMain") {
             resources.srcDir("../opuix/src/wasmJsMain/resources")
         }
     }
 }
 
-android {
-    namespace = "com.nl8526.opuix.gallery"
-    compileSdk = 35
-
-    defaultConfig {
-        applicationId = "com.nl8526.opuix.gallery"
-        minSdk = 26
-        targetSdk = 35
-        versionCode = 1
-        versionName = opuixVersion
-    }
-
-    val keystoreProperties = Properties().apply {
-        val file = rootProject.file("keystore.properties")
-        if (file.isFile) file.inputStream().use(::load)
-    }
-    val envStorePath = System.getenv("KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
-    val releaseStorePath = envStorePath ?: keystoreProperties.getProperty("storeFile")
-    val hasReleaseSigning = !releaseStorePath.isNullOrBlank() && file(releaseStorePath).isFile
-
-    signingConfigs {
-        if (hasReleaseSigning) {
-            create("release") {
-                storeFile = file(releaseStorePath!!)
-                storePassword = System.getenv("KEYSTORE_PASS") ?: keystoreProperties.getProperty("storePassword")
-                keyAlias = System.getenv("KEY_ALIAS") ?: keystoreProperties.getProperty("keyAlias")
-                keyPassword = System.getenv("KEY_PASSWORD") ?: keystoreProperties.getProperty("keyPassword")
-            }
-        }
-    }
-
-    val enableR8 = providers.gradleProperty("enableR8").orNull?.toBoolean() ?: true
-
-    dependenciesInfo {
-        includeInApk = false
-        includeInBundle = false
-    }
-
-    packaging {
-        resources {
-            excludes += setOf(
-                "META-INF/AL2.0",
-                "META-INF/LGPL2.1",
-                "DebugProbesKt.bin",
-                "META-INF/*.version",
-            )
-        }
-    }
-
-    buildTypes {
-        debug {
-            if (hasReleaseSigning) {
-                signingConfig = signingConfigs.getByName("release")
-            }
-        }
-        release {
-            isMinifyEnabled = enableR8
-            isShrinkResources = enableR8
-            if (hasReleaseSigning) {
-                signingConfig = signingConfigs.getByName("release")
-            }
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-android.pro",
-            )
-        }
-    }
-
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
+composeCompiler {
+    includeSourceInformation.set(false)
+    includeTraceMarkers.set(false)
 }
 
 compose.desktop {
@@ -139,10 +76,9 @@ compose.desktop {
         mainClass = "com.nl8526.opuix.gallery.MainKt"
         buildTypes.release.proguard {
             version.set("7.10.0")
-            // shortcut: ProGuard Preverifier stalls >110s on large Compose methods; re-enable after splitting Gallery composables.
-            isEnabled.set(false)
+            isEnabled.set(true)
             optimize.set(false)
-            obfuscate.set(false)
+            obfuscate.set(true)
             configurationFiles.from(project.file("proguard-desktop.pro"))
         }
         nativeDistributions {
@@ -152,12 +88,91 @@ compose.desktop {
             description = "Interactive showcase gallery for the Opuix Compose Multiplatform UI component library."
             vendor = "ShintoKosei"
             modules("jdk.unsupported")
+            macOS {
+                bundleID = "com.nl8526.opuix.gallery"
+                iconFile.set(project.file("icons/OpuixGallery.icns"))
+            }
         }
     }
 }
 
-// Local dev uses fast -O1 (~20s, ~8.0 MB); CI/release passes -PwasmOptLevel=z for tighter -Oz output
-// while skipping the multi-minute --gufa pass.
+tasks.withType<AbstractJLinkTask>().configureEach {
+    freeArgs.add("--compress=zip-9")
+}
+
+tasks.withType<AbstractProguardTask>().configureEach {
+    doLast {
+        val osName = System.getProperty("os.name").lowercase()
+        val osArch = System.getProperty("os.arch").lowercase()
+
+        val jnaTarget = when {
+            osName.contains("linux") && (osArch == "x86_64" || osArch == "amd64") -> "linux-x86-64"
+            osName.contains("linux") && (osArch == "aarch64" || osArch == "arm64") -> "linux-aarch64"
+            osName.contains("windows") && (osArch == "x86_64" || osArch == "amd64") -> "win32-x86-64"
+            osName.contains("windows") && (osArch == "aarch64" || osArch == "arm64") -> "win32-aarch64"
+            osName.contains("mac") && (osArch == "x86_64" || osArch == "amd64") -> "darwin-x86-64"
+            osName.contains("mac") && (osArch == "aarch64" || osArch == "arm64") -> "darwin-aarch64"
+            else -> null
+        }
+        val skikoTarget = when {
+            osName.contains("linux") && (osArch == "x86_64" || osArch == "amd64") -> "linux-x64"
+            osName.contains("linux") && (osArch == "aarch64" || osArch == "arm64") -> "linux-arm64"
+            osName.contains("windows") && (osArch == "x86_64" || osArch == "amd64") -> "windows-x64"
+            osName.contains("windows") && (osArch == "aarch64" || osArch == "arm64") -> "windows-arm64"
+            osName.contains("mac") && (osArch == "x86_64" || osArch == "amd64") -> "macos-x64"
+            osName.contains("mac") && (osArch == "aarch64" || osArch == "arm64") -> "macos-arm64"
+            else -> null
+        }
+        val isWindows = osName.contains("windows")
+        val nativeExts = listOf(".so", ".dll", ".dylib", ".a")
+        val keepNativeExt = when {
+            isWindows -> ".dll"
+            osName.contains("mac") -> ".dylib"
+            osName.contains("linux") -> ".so"
+            else -> null
+        }
+
+        destinationDir.asFile.get().listFiles()?.filter { it.extension == "jar" }?.forEach { jarFile ->
+            val tempFile = File(jarFile.parentFile, jarFile.name + ".tmp")
+            ZipFile(jarFile).use { zipIn ->
+                ZipOutputStream(tempFile.outputStream().buffered()).use { zipOut ->
+                    zipOut.setLevel(Deflater.BEST_COMPRESSION)
+                    val entries = zipIn.entries()
+                    while (entries.hasMoreElements()) {
+                        val entry = entries.nextElement()
+                        val name = entry.name
+                        val isKotlinMeta = name.endsWith(".kotlin_builtins") ||
+                            (name.startsWith("META-INF/") && name.endsWith(".kotlin_module"))
+                        val isNative = nativeExts.any { name.endsWith(it) }
+                        val isForeignExt = isNative && keepNativeExt != null && !name.endsWith(keepNativeExt)
+                        val isForeignJna = isNative && jnaTarget != null &&
+                            name.startsWith("com/sun/jna/") && !name.contains(jnaTarget)
+                        val isForeignSkiko = skikoTarget != null &&
+                            name.contains("skiko-") &&
+                            (name.contains("windows-") || name.contains("linux-") || name.contains("macos-")) &&
+                            !name.contains(skikoTarget)
+                        val isUnusedIcu = !isWindows && name == "icudtl.dat"
+                        if (isKotlinMeta || isForeignExt || isForeignJna || isForeignSkiko || isUnusedIcu) {
+                            continue
+                        }
+                        val outEntry = ZipEntry(name).apply {
+                            time = entry.time
+                        }
+                        zipOut.putNextEntry(outEntry)
+                        if (!entry.isDirectory) {
+                            zipIn.getInputStream(entry).copyTo(zipOut)
+                        }
+                        zipOut.closeEntry()
+                    }
+                }
+            }
+            jarFile.delete()
+            tempFile.renameTo(jarFile)
+        }
+    }
+}
+
+// Local dev uses fast -O1; CI/release passes -PwasmOptLevel=z for compact -Oz + stripped output.
 val wasmOptLevel: String = providers.gradleProperty("wasmOptLevel").orElse("1").get()
 tasks.withType<BinaryenExec>().configureEach {
     val baseFlags = listOf(
@@ -169,9 +184,108 @@ tasks.withType<BinaryenExec>().configureEach {
         "--closed-world",
         "--traps-never-happen",
     )
-    binaryenArgs = if (wasmOptLevel == "z") {
-        (baseFlags + listOf("--inline-functions-with-loops", "--fast-math", "-Oz")).toMutableList()
+    binaryenArguments.set(
+        if (wasmOptLevel == "z") {
+            baseFlags + listOf("--inline-functions-with-loops", "--fast-math", "--strip-debug", "--strip-producers", "-Oz")
+        } else {
+            baseFlags + listOf("-O1")
+        },
+    )
+}
+
+tasks.matching { it.name == "wasmJsBrowserDistribution" }.configureEach {
+    doLast {
+        val distDir = layout.buildDirectory.dir("dist/wasmJs/productionExecutable").get().asFile
+        if (distDir.isDirectory) {
+            distDir.walkTopDown().filter { it.isFile && it.extension == "map" }.forEach { it.delete() }
+        }
+    }
+}
+
+val macosStageFast: Boolean = providers.gradleProperty("macosStageFast").orNull?.toBoolean() ?: false
+val macosStageDir = layout.buildDirectory.dir("macos-linux-stage")
+
+tasks.register("stageMacosArm64AppJars") {
+    group = "compose desktop"
+    description = "Stages Desktop app JARs + intact skiko-awt-runtime-macos-arm64 JAR for Linux -> macOS cross-packaging."
+
+    inputs.property("macosStageFast", macosStageFast)
+    inputs.property("desktopPackageVersion", desktopPackageVersion)
+
+    if (macosStageFast) {
+        dependsOn("desktopJar")
+        inputs.files(tasks.named("desktopJar"), configurations.named("desktopRuntimeClasspath"))
     } else {
-        (baseFlags + listOf("-O1")).toMutableList()
+        dependsOn("proguardReleaseJars")
+        inputs.files(tasks.named("proguardReleaseJars"))
+    }
+
+    outputs.dir(macosStageDir)
+
+    doLast {
+        val stageRoot = macosStageDir.get().asFile
+        val appDir = File(stageRoot, "app")
+        if (stageRoot.exists()) {
+            stageRoot.deleteRecursively()
+        }
+        appDir.mkdirs()
+
+        val desktopRuntime = configurations.named("desktopRuntimeClasspath").get()
+        val skikoVersion = desktopRuntime.resolvedConfiguration.resolvedArtifacts
+            .firstOrNull { artifact ->
+                val id = artifact.moduleVersion.id
+                id.group == "org.jetbrains.skiko" &&
+                    (id.name == "skiko-awt" || id.name.startsWith("skiko-awt-runtime-"))
+            }?.moduleVersion?.id?.version
+            ?: error("Unable to resolve org.jetbrains.skiko version from desktopRuntimeClasspath")
+
+        val macosSkikoDep = dependencies.create("org.jetbrains.skiko:skiko-awt-runtime-macos-arm64:$skikoVersion")
+        val macosSkikoJar = configurations.detachedConfiguration(macosSkikoDep).apply {
+            isTransitive = false
+        }.singleFile
+
+        fun isExcludedSkikoRuntime(fileName: String): Boolean =
+            fileName.startsWith("skiko-awt-runtime-all") ||
+                fileName.startsWith("skiko-awt-runtime-linux-") ||
+                fileName.startsWith("skiko-awt-runtime-windows-") ||
+                fileName.startsWith("skiko-awt-runtime-macos-x64") ||
+                fileName.startsWith("skiko-awt-runtime-macos-arm64")
+
+        val sourceJars: List<File> = if (macosStageFast) {
+            val jarTask = tasks.named("desktopJar", org.gradle.jvm.tasks.Jar::class.java).get()
+            buildList {
+                add(jarTask.archiveFile.get().asFile)
+                addAll(desktopRuntime.resolve().filter { it.isFile && it.extension == "jar" })
+            }
+        } else {
+            val pgTask = tasks.named("proguardReleaseJars", AbstractProguardTask::class.java).get()
+            pgTask.destinationDir.get().asFile
+                .listFiles()
+                ?.filter { it.isFile && it.extension == "jar" }
+                .orEmpty()
+        }
+
+        sourceJars
+            .filter { !isExcludedSkikoRuntime(it.name) }
+            .forEach { jar ->
+                jar.copyTo(File(appDir, jar.name), overwrite = true)
+            }
+
+        // Copy JetBrains' pre-signed skiko-awt-runtime-macos-arm64 JAR 100% intact (byte-for-byte).
+        macosSkikoJar.copyTo(File(appDir, macosSkikoJar.name), overwrite = true)
+
+        val metadataJson = """
+            |{
+            |  "appName": "OpuixGallery",
+            |  "displayName": "Opuix Gallery",
+            |  "bundleId": "com.nl8526.opuix.gallery",
+            |  "packageVersion": "$desktopPackageVersion",
+            |  "mainClass": "com.nl8526.opuix.gallery.MainKt",
+            |  "skikoVersion": "$skikoVersion",
+            |  "javaToolchain": 21
+            |}
+            |
+        """.trimMargin()
+        File(stageRoot, "metadata.json").writeText(metadataJson, Charsets.UTF_8)
     }
 }

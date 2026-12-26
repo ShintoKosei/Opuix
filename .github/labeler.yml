@@ -7,6 +7,7 @@
   - changed-files:
       - any-glob-to-any-file:
           - "gallery/**"
+          - "androidApp/**"
 
 "area:docs":
   - changed-files:

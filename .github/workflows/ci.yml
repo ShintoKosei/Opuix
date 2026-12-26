@@ -85,11 +85,11 @@ jobs:
       - name: Verify zero Material3 / Material dependencies
         shell: bash
         run: |
-          if grep -rnE "androidx\.compose\.material" opuix/src gallery/src; then
+          if grep -rnE "androidx\.compose\.material" opuix/src gallery/src androidApp/src; then
             echo "ERROR: Forbidden Material dependency import detected!" >&2
             exit 1
           fi
-          echo "Verified zero Material imports across opuix/src and gallery/src."
+          echo "Verified zero Material imports across opuix/src, gallery/src, and androidApp/src."
 
   jvm-and-android:
     name: Desktop Tests & Android Debug Build
@@ -110,13 +110,13 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
 
       - name: Run Desktop unit tests & assemble Android Debug APK
-        run: ./gradlew :opuix:desktopTest :gallery:compileKotlinDesktop :gallery:assembleDebug --no-daemon --stacktrace
+        run: ./gradlew :opuix:desktopTest :gallery:compileKotlinDesktop :androidApp:assembleDebug --no-daemon --stacktrace
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v7
         with:
           name: opuix-gallery-debug-apk
-          path: gallery/build/outputs/apk/debug/*.apk
+          path: androidApp/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
   cross-host-desktop:
@@ -128,8 +128,6 @@ jobs:
         include:
           - os: windows-latest
             label: Windows x86_64
-          - os: macos-latest
-            label: macOS arm64
     steps:
       - uses: actions/checkout@v7
         with:
@@ -156,6 +154,86 @@ jobs:
       - name: Compile Desktop Gallery
         shell: bash
         run: ./gradlew :gallery:compileKotlinDesktop --no-daemon --stacktrace
+
+  macos-linux-dmg-check:
+    name: macOS arm64 Cross-Packaging Check (Linux)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup JDK 21 (Zulu)
+        uses: actions/setup-java@v6
+        with:
+          distribution: "zulu"
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Setup macOS Cross-Packaging Toolchain (Linux)
+        uses: ios-linux/darwinkit/actions/setup-toolchain@v1.1.11
+        with:
+          install_rcodesign: "true"
+          install_packaging_tools: "true"
+
+      - name: Setup macOS SDK (Apple CLT on Linux)
+        uses: ios-linux/darwinkit/actions/setup-apple-sdk@v1.1.11
+        with:
+          platform: macos
+          sdk_mode: apple-clt
+          accept_apple_clt_license: "true"
+          macos_deployment_target: "13.0"
+
+      - name: Cache Pinned macOS arm64 Temurin JDK 21
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/opuix-macos-jdk
+          key: opuix-macos-jdk-21.0.13.1_2-48067f2b
+
+      - name: Stage App JARs (Fast Mode) & Assemble macOS arm64 .app
+        shell: bash
+        run: |
+          ./gradlew :gallery:stageMacosArm64AppJars -PmacosStageFast=true --no-daemon --stacktrace
+          python3 tools/package_macos_dmg_linux.py \
+            --stage-dir gallery/build/macos-linux-stage \
+            --out-dir gallery/build/macos-linux-out \
+            --icon gallery/icons/OpuixGallery.icns \
+            --launcher-src tools/macos_jvm_launcher.c \
+            --entitlements tools/macos_entitlements.plist \
+            --jdk-cache-dir ~/.cache/opuix-macos-jdk
+
+      - name: Sign & Package macOS arm64 UDIF .dmg (Linux)
+        id: package_macos
+        uses: ios-linux/darwinkit/actions/package-macos@v1.1.11
+        with:
+          app_name: OpuixGallery
+          volume_name: Opuix Gallery
+          bundle_id: com.nl8526.opuix.gallery
+          version: "1.1.1"
+          min_macos: "13.0"
+          app_bundle: gallery/build/macos-linux-out/OpuixGallery.app
+          out_dir: gallery/build/macos-linux-dmg
+          info_plist: gallery/build/macos-linux-out/Info.plist
+          entitlements: tools/macos_entitlements.plist
+          sign_mode: adhoc
+          make_dmg: "true"
+          make_pkg: "false"
+
+      - name: Verify macOS arm64 .app & .dmg Assertions
+        shell: bash
+        env:
+          DMG_OUT_PATH: ${{ steps.package_macos.outputs.dmg_path }}
+        run: |
+          DMG_SRC="${DMG_OUT_PATH}"
+          if [ -z "$DMG_SRC" ] || [ ! -f "$DMG_SRC" ]; then
+            DMG_SRC="$(find gallery/build/macos-linux-dmg -name '*.dmg' | head -n 1)"
+          fi
+          python3 tools/package_macos_dmg_linux.py --verify-all \
+            --app gallery/build/macos-linux-out/OpuixGallery.app \
+            --dmg "$DMG_SRC"
 
   web-and-docs:
     name: WebAssembly Demo & VitePress v2 Docs

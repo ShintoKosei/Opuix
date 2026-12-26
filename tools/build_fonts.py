@@ -166,7 +166,7 @@ def sha256_file(path: Path) -> str:
 
 def scan_kotlin_files() -> list[Path]:
     files: list[Path] = []
-    for base in ("opuix", "gallery"):
+    for base in ("opuix", "gallery", "androidApp"):
         root = REPO_ROOT / base
         if root.exists():
             files.extend(sorted(root.rglob("*.kt")))
@@ -289,6 +289,8 @@ def build_latin_variable_fonts(kt_files: list[Path], out_dir: Path) -> None:
                 f"--layout-features={LATIN_LAYOUT_FEATURES}",
                 "--no-hinting",
                 "--no-glyph-names",
+                "--desubroutinize",
+                "--drop-tables+=DSIG",
                 f"--output-file={dst_path}",
             ]
         )
@@ -342,10 +344,11 @@ def build_cjk_static_display_font(kt_files: list[Path], out_dir: Path) -> None:
             [
                 str(src_path),
                 f"--text-file={chars_file}",
-                "--layout-features=kern,liga,ccmp,locl",
+                "--layout-features=",
                 "--no-hinting",
                 "--no-glyph-names",
-                "--drop-tables+=vhea,vmtx",
+                "--desubroutinize",
+                "--drop-tables+=DSIG,BASE,vhea,vmtx,GDEF,GPOS,GSUB",
                 f"--output-file={var_subset}",
             ]
         )

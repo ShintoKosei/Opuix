@@ -270,411 +270,485 @@ internal fun ChatHomeTab(
         label = "chatOrHome",
     ) { isCenterView ->
         if (isCenterView) {
-            val infiniteTransition = rememberInfiniteTransition(label = "voiceSparkPulse")
-            val pulseScale by infiniteTransition.animateFloat(
-                initialValue = 0.96f,
-                targetValue = 1.07f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(1400, easing = FastOutSlowInEasing),
-                    repeatMode = RepeatMode.Reverse,
-                ),
-                label = "voiceSparkScale",
+            ChatSereneHeroCenter(
+                padding = padding,
+                incognito = incognito,
+                snowEnabled = snowEnabled,
+                voiceModeActive = voiceModeActive,
+                voiceStatusText = voiceStatusText,
+                voiceMuted = voiceMuted,
+                incognitoProgress = incognitoProgress,
+                dynamicGreeting = dynamicGreeting,
+                onCycleGreeting = onCycleGreeting,
+                onHeroEmblemCenterChanged = onHeroEmblemCenterChanged,
+                canCollapseComposer = canCollapseComposer,
+                onCollapseComposer = onCollapseComposer,
             )
-            val sparkScale by animateFloatAsState(
-                targetValue = if (voiceModeActive && !voiceMuted) pulseScale else 1f,
-                animationSpec = tween(220),
-                label = "sparkBreath",
-            )
-
-            // Pin emblem top offset while entering Voice mode so hiding the bottom bar
-            // causes ZERO vertical shift; when IME opens, shift hero cleanly upward.
-            var pinnedTopOffset by remember { mutableStateOf<Dp?>(null) }
-
-            val focusManager = LocalFocusManager.current
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        enabled = canCollapseComposer,
-                        onClick = {
-                            focusManager.clearFocus()
-                            onCollapseComposer()
-                        },
-                    ),
-            ) {
-                val visibleHeight = (maxHeight - padding.calculateBottomPadding()).coerceAtLeast(160.dp)
-                val isCompactHeight = visibleHeight < 340.dp
-                val emblemBoxSize = if (isCompactHeight) 48.dp else 72.dp
-                val brandMarkSize = if (isCompactHeight) 40.dp else 60.dp
-                val ghostIconSize = if (isCompactHeight) 38.dp else 50.dp
-                val emblemSpacerHeight = if (isCompactHeight) 8.dp else 18.dp
-                val heroEstHeight = if (isCompactHeight) 92.dp else 134.dp
-                val computedTop = ((visibleHeight - heroEstHeight) / 2f).coerceIn(
-                    if (isCompactHeight) 4.dp else 28.dp,
-                    280.dp,
-                )
-                if (!voiceModeActive || pinnedTopOffset == null) {
-                    pinnedTopOffset = computedTop
-                }
-                val targetTop = pinnedTopOffset ?: computedTop
-                val resolvedTop by animateDpAsState(
-                    targetValue = targetTop,
-                    animationSpec = tween(
-                        durationMillis = 220,
-                        easing = OpuixMotion.EaseEmphasizedDecelerate,
-                    ),
-                    label = "homeHeroTopOffset",
-                )
-
-                val p = incognitoProgress.coerceIn(0f, 1f)
-                val normalHeroAlpha = if (voiceModeActive) 1f else ((0.35f - p) / 0.35f).coerceIn(0f, 1f)
-                val incogGhostAlpha = if (p >= 0.99f && !voiceModeActive) 1f else 0f
-                val incogTextAlpha = if (!voiceModeActive) ((p - 0.72f) / 0.28f).coerceIn(0f, 1f) else 0f
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = resolvedTop, start = 24.dp, end = 24.dp),
-                    contentAlignment = Alignment.TopCenter,
-                ) {
-                    // Normal / Voice Hero Layer (fixed geometry, alpha-driven)
-                    Column(
-                        modifier = Modifier
-                            .widthIn(max = 728.dp)
-                            .fillMaxWidth()
-                            .graphicsLayer { alpha = normalHeroAlpha },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(emblemBoxSize)
-                                .graphicsLayer { clip = false },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            OpuixBrandMark(
-                                size = brandMarkSize,
-                                contentDescription = s.cdOpuixMark,
-                                showSantaHat = snowEnabled && !voiceModeActive,
-                                modifier = Modifier.graphicsLayer {
-                                    scaleX = sparkScale
-                                    scaleY = sparkScale
-                                },
-                            )
-                        }
-
-                        Spacer(Modifier.height(emblemSpacerHeight))
-
-                        val normalHeadline = if (voiceModeActive) voiceStatusText else dynamicGreeting
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = if (isCompactHeight) 32.dp else 44.dp)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    enabled = !voiceModeActive && !incognito && p < 0.1f,
-                                    onClick = onCycleGreeting,
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            AnimatedContent(
-                                targetState = normalHeadline,
-                                transitionSpec = {
-                                    (
-                                        fadeIn(tween(220)) +
-                                            scaleIn(tween(220), initialScale = 0.96f)
-                                        ) togetherWith fadeOut(tween(140))
-                                },
-                                label = "homeHeadlineMorph",
-                            ) { text ->
-                                Text(
-                                    text = text,
-                                    style = when {
-                                        isCompactHeight -> OpuixTheme.typography.displaySerif.copy(
-                                            fontSize = 24.sp,
-                                            lineHeight = 30.sp,
-                                        )
-                                        voiceModeActive -> OpuixTheme.typography.displaySerif.copy(
-                                            fontSize = 26.sp,
-                                            lineHeight = 34.sp,
-                                        )
-                                        else -> OpuixTheme.typography.displaySerif
-                                    },
-                                    color = if (voiceModeActive && voiceMuted) colors.textTertiary else colors.textPrimary,
-                                    textAlign = TextAlign.Center,
-                                )
-                            }
-                        }
-                    }
-
-                    // Incognito Hero Layer (overlaid at identical fixed geometry, disjoint p windows)
-                    Column(
-                        modifier = Modifier
-                            .widthIn(max = 728.dp)
-                            .fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(emblemBoxSize)
-                                .graphicsLayer { clip = false }
-                                .onGloballyPositioned { coords ->
-                                    val pos = coords.positionInRoot()
-                                    onHeroEmblemCenterChanged(
-                                        Offset(
-                                            pos.x + coords.size.width / 2f,
-                                            pos.y + coords.size.height / 2f,
-                                        ),
-                                    )
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = OpuixIcons.GhostFilled,
-                                contentDescription = s.cdOpuixMark,
-                                size = ghostIconSize,
-                                tint = colors.textPrimary,
-                                modifier = Modifier.graphicsLayer {
-                                    alpha = incogGhostAlpha
-                                },
-                            )
-                        }
-
-                        Spacer(Modifier.height(emblemSpacerHeight))
-
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .graphicsLayer { alpha = incogTextAlpha },
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = if (isCompactHeight) 32.dp else 44.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = s.incognitoTitle,
-                                    style = if (isCompactHeight) {
-                                        OpuixTheme.typography.displaySerif.copy(
-                                            fontSize = 24.sp,
-                                            lineHeight = 30.sp,
-                                        )
-                                    } else {
-                                        OpuixTheme.typography.displaySerif
-                                    },
-                                    color = colors.textPrimary,
-                                    textAlign = TextAlign.Center,
-                                )
-                            }
-                            Spacer(Modifier.height(if (isCompactHeight) 6.dp else 12.dp))
-                            Text(
-                                text = s.incognitoSubtitle,
-                                style = OpuixTheme.typography.bodySmall,
-                                color = colors.textTertiary,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                            )
-                        }
-                    }
-                }
-            }
         } else {
-            val scrollState = rememberScrollState()
-            val coroutineScope = rememberCoroutineScope()
-            val clipboardManager = LocalClipboardManager.current
-            val density = LocalDensity.current
-            val distanceFromBottom by remember {
-                derivedStateOf { (scrollState.maxValue - scrollState.value).coerceAtLeast(0) }
-            }
-            var userScrolledUp by remember { mutableStateOf(false) }
+            ChatConversationFeed(
+                padding = padding,
+                snowEnabled = snowEnabled,
+                useSerifResponse = useSerifResponse,
+                isGenerating = isGenerating,
+                voiceModeActive = voiceModeActive,
+                messages = messages,
+                onOpenThinking = onOpenThinking,
+                onEditUserMessage = onEditUserMessage,
+                onSelectTextUserMessage = onSelectTextUserMessage,
+                onRegenerate = onRegenerate,
+                onFeedback = onFeedback,
+                findQuery = findQuery,
+                findMatches = findMatches,
+                activeFindMatchIndex = activeFindMatchIndex,
+                lastSentBubbleLaunch = lastSentBubbleLaunch,
+                editingMessageId = editingMessageId,
+            )
+        }
+    }
+}
 
-            LaunchedEffect(scrollState.isScrollInProgress, distanceFromBottom) {
-                if (scrollState.isScrollInProgress) {
-                    userScrolledUp = distanceFromBottom > 80
-                } else if (distanceFromBottom <= 24) {
-                    userScrolledUp = false
-                }
-            }
+@Composable
+private fun ChatSereneHeroCenter(
+    padding: PaddingValues,
+    incognito: Boolean,
+    snowEnabled: Boolean,
+    voiceModeActive: Boolean,
+    voiceStatusText: String,
+    voiceMuted: Boolean,
+    incognitoProgress: Float,
+    dynamicGreeting: String,
+    onCycleGreeting: () -> Unit,
+    onHeroEmblemCenterChanged: (Offset) -> Unit,
+    canCollapseComposer: Boolean,
+    onCollapseComposer: () -> Unit,
+) {
+    val colors = OpuixTheme.colors
+    val s = LocalGalleryStrings.current
+    val infiniteTransition = rememberInfiniteTransition(label = "voiceSparkPulse")
+    val pulseScale by infiniteTransition.animateFloat(
+        initialValue = 0.96f,
+        targetValue = 1.07f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "voiceSparkScale",
+    )
+    val sparkScale by animateFloatAsState(
+        targetValue = if (voiceModeActive && !voiceMuted) pulseScale else 1f,
+        animationSpec = tween(220),
+        label = "sparkBreath",
+    )
 
-            val lastMsg = messages.lastOrNull()
-            val lastLen = lastMsg?.text?.length ?: 0
-            val lastThinking = lastMsg?.isThinkingPhase ?: false
+    // Pin emblem top offset while entering Voice mode so hiding the bottom bar
+    // causes ZERO vertical shift; when IME opens, shift hero cleanly upward.
+    var pinnedTopOffset by remember { mutableStateOf<Dp?>(null) }
 
-            LaunchedEffect(messages.size) {
-                userScrolledUp = false
-                scrollState.animateScrollTo(scrollState.maxValue)
-            }
-            LaunchedEffect(lastLen, lastThinking, scrollState.maxValue) {
-                if (!userScrolledUp && scrollState.maxValue > 0) {
-                    scrollState.scrollTo(scrollState.maxValue)
-                }
-            }
+    val focusManager = LocalFocusManager.current
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                enabled = canCollapseComposer,
+                onClick = {
+                    focusManager.clearFocus()
+                    onCollapseComposer()
+                },
+            ),
+    ) {
+        val visibleHeight = (maxHeight - padding.calculateBottomPadding()).coerceAtLeast(160.dp)
+        val isCompactHeight = visibleHeight < 340.dp
+        val emblemBoxSize = if (isCompactHeight) 48.dp else 72.dp
+        val brandMarkSize = if (isCompactHeight) 40.dp else 60.dp
+        val ghostIconSize = if (isCompactHeight) 38.dp else 50.dp
+        val emblemSpacerHeight = if (isCompactHeight) 8.dp else 18.dp
+        val heroEstHeight = if (isCompactHeight) 92.dp else 134.dp
+        val computedTop = ((visibleHeight - heroEstHeight) / 2f).coerceIn(
+            if (isCompactHeight) 4.dp else 28.dp,
+            280.dp,
+        )
+        if (!voiceModeActive || pinnedTopOffset == null) {
+            pinnedTopOffset = computedTop
+        }
+        val targetTop = pinnedTopOffset ?: computedTop
+        val resolvedTop by animateDpAsState(
+            targetValue = targetTop,
+            animationSpec = tween(
+                durationMillis = 220,
+                easing = OpuixMotion.EaseEmphasizedDecelerate,
+            ),
+            label = "homeHeroTopOffset",
+        )
 
-            val normalizedFind = findQuery.trim()
-            val messageTopY = remember { mutableStateMapOf<Int, Float>() }
-            val activeMatch = if (normalizedFind.isNotEmpty() && findMatches.isNotEmpty()) {
-                findMatches[activeFindMatchIndex.coerceIn(0, findMatches.lastIndex)]
-            } else {
-                null
-            }
+        val p = incognitoProgress.coerceIn(0f, 1f)
+        val normalHeroAlpha = if (voiceModeActive) 1f else ((0.35f - p) / 0.35f).coerceIn(0f, 1f)
+        val incogGhostAlpha = if (p >= 0.99f && !voiceModeActive) 1f else 0f
+        val incogTextAlpha = if (!voiceModeActive) ((p - 0.72f) / 0.28f).coerceIn(0f, 1f) else 0f
 
-            LaunchedEffect(activeMatch?.messageId, activeFindMatchIndex, normalizedFind) {
-                if (activeMatch != null) {
-                    val targetY = messageTopY[activeMatch.messageId]
-                    if (targetY != null) {
-                        val topClearancePx = with(density) { 88.dp.roundToPx() }
-                        scrollState.animateScrollTo((targetY.roundToInt() - topClearancePx).coerceAtLeast(0))
-                    }
-                }
-            }
-
-            Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = resolvedTop, start = 24.dp, end = 24.dp),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            // Normal / Voice Hero Layer (fixed geometry, alpha-driven)
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 728.dp)
+                    .fillMaxWidth()
+                    .graphicsLayer { alpha = normalHeroAlpha },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(scrollState)
-                        .padding(
-                            start = 20.dp,
-                            end = 20.dp,
-                            top = if (normalizedFind.isNotEmpty()) 78.dp else 20.dp,
-                            bottom = padding.calculateBottomPadding() + 42.dp,
-                        ),
-                    contentAlignment = Alignment.TopCenter,
+                        .size(emblemBoxSize)
+                        .graphicsLayer { clip = false },
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .widthIn(max = 728.dp)
-                            .fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(20.dp),
-                    ) {
-                        messages.forEachIndexed { idx, msg ->
-                            val isLastMessage = idx == messages.lastIndex
-                            val isStreamingThis = isGenerating && isLastMessage && !msg.isUser
-                            val activeLocalOcc = if (activeMatch != null && activeMatch.messageId == msg.id) {
-                                activeMatch.occurrenceInMessage
-                            } else {
-                                -1
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .onGloballyPositioned { coords ->
-                                        messageTopY[msg.id] = coords.positionInParent().y
-                                    },
-                            ) {
-                                if (msg.isUser) {
-                                    Column(modifier = Modifier.fillMaxWidth()) {
-                                        EditorialUserBubble(
-                                            msg = msg,
-                                            snowEnabled = snowEnabled,
-                                            launchOriginInRoot = if (lastSentBubbleLaunch?.first == msg.id) {
-                                                lastSentBubbleLaunch.second
-                                            } else {
-                                                null
-                                            },
-                                            findQuery = normalizedFind,
-                                            activeLocalMatchIndex = activeLocalOcc,
-                                            onCopy = {
-                                                clipboardManager.setText(AnnotatedString(msg.text))
-                                            },
-                                            onSelectText = { onSelectTextUserMessage(msg) },
-                                            onEdit = { onEditUserMessage(msg) },
-                                        )
-                                        if (editingMessageId == msg.id) {
-                                            Spacer(Modifier.height(20.dp))
-                                            Text(
-                                                text = s.editedRestartHint,
-                                                style = OpuixTheme.typography.caption.copy(fontSize = 12.sp),
-                                                color = colors.textTertiary,
-                                                textAlign = TextAlign.Center,
-                                                modifier = Modifier.fillMaxWidth(),
-                                            )
-                                        }
-                                    }
-                                } else {
-                                    EditorialAssistantTurn(
-                                        msg = msg,
-                                        useSerifResponse = useSerifResponse,
-                                        isStreaming = isStreamingThis,
-                                        isLastAssistant = isLastMessage,
-                                        voiceModeActive = voiceModeActive,
-                                        findQuery = normalizedFind,
-                                        activeLocalMatchIndex = activeLocalOcc,
-                                        onOpenThinking = { onOpenThinking(msg) },
-                                        onCopy = { plainText ->
-                                            clipboardManager.setText(AnnotatedString(plainText))
-                                        },
-                                        onShare = {
-                                            clipboardManager.setText(AnnotatedString(msg.text.replace("**", "")))
-                                        },
-                                        onRegenerate = { onRegenerate(msg.id) },
-                                        onFeedback = onFeedback,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Smooth 180dp bottom vertical gradient dim mask above Voice Dock during in-chat live voice
-                if (voiceModeActive) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .height(180.dp)
-                            .background(
-                                Brush.verticalGradient(
-                                    0.00f to Color.Transparent,
-                                    0.55f to colors.surfaceSheet.copy(alpha = 0.88f),
-                                    1.00f to colors.surfaceSheet,
-                                ),
-                            ),
+                    OpuixBrandMark(
+                        size = brandMarkSize,
+                        contentDescription = s.cdOpuixMark,
+                        showSantaHat = snowEnabled && !voiceModeActive,
+                        modifier = Modifier.graphicsLayer {
+                            scaleX = sparkScale
+                            scaleY = sparkScale
+                        },
                     )
                 }
 
-                // Centered 38dp Floating Scroll-to-Bottom Button above ComposerBar (only when user scrolled up)
-                val showScrollDown = userScrolledUp && distanceFromBottom > 120 && !voiceModeActive
-                AnimatedVisibility(
-                    visible = showScrollDown,
-                    enter = fadeIn(tween(150)) + scaleIn(tween(150), initialScale = 0.88f),
-                    exit = fadeOut(tween(120)),
+                Spacer(Modifier.height(emblemSpacerHeight))
+
+                val normalHeadline = if (voiceModeActive) voiceStatusText else dynamicGreeting
+                Box(
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = padding.calculateBottomPadding() + 10.dp),
+                        .fillMaxWidth()
+                        .heightIn(min = if (isCompactHeight) 32.dp else 44.dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            enabled = !voiceModeActive && !incognito && p < 0.1f,
+                            onClick = onCycleGreeting,
+                        ),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .shadow(
-                                elevation = if (colors.isDark) 4.dp else 6.dp,
-                                shape = OpuixTheme.shapes.circle,
-                                ambientColor = colors.shadow,
-                                spotColor = colors.shadow,
-                            )
-                            .clip(OpuixTheme.shapes.circle)
-                            .background(colors.surface, OpuixTheme.shapes.circle)
-                            .border(0.75.dp, colors.borderSubtle, OpuixTheme.shapes.circle)
-                            .clickable(role = Role.Button) {
-                                userScrolledUp = false
-                                coroutineScope.launch {
-                                    scrollState.animateScrollTo(scrollState.maxValue)
-                                }
+                    AnimatedContent(
+                        targetState = normalHeadline,
+                        transitionSpec = {
+                            (
+                                fadeIn(tween(220)) +
+                                    scaleIn(tween(220), initialScale = 0.96f)
+                                ) togetherWith fadeOut(tween(140))
+                        },
+                        label = "homeHeadlineMorph",
+                    ) { text ->
+                        Text(
+                            text = text,
+                            style = when {
+                                isCompactHeight -> OpuixTheme.typography.displaySerif.copy(
+                                    fontSize = 24.sp,
+                                    lineHeight = 30.sp,
+                                )
+                                voiceModeActive -> OpuixTheme.typography.displaySerif.copy(
+                                    fontSize = 26.sp,
+                                    lineHeight = 34.sp,
+                                )
+                                else -> OpuixTheme.typography.displaySerif
                             },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = OpuixIcons.ArrowDown,
-                            contentDescription = s.cdScrollToBottom,
-                            size = 18.dp,
-                            tint = colors.textPrimary,
+                            color = if (voiceModeActive && voiceMuted) colors.textTertiary else colors.textPrimary,
+                            textAlign = TextAlign.Center,
                         )
                     }
                 }
+            }
+
+            // Incognito Hero Layer (overlaid at identical fixed geometry, disjoint p windows)
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 728.dp)
+                    .fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(emblemBoxSize)
+                        .graphicsLayer { clip = false }
+                        .onGloballyPositioned { coords ->
+                            val pos = coords.positionInRoot()
+                            onHeroEmblemCenterChanged(
+                                Offset(
+                                    pos.x + coords.size.width / 2f,
+                                    pos.y + coords.size.height / 2f,
+                                ),
+                            )
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = OpuixIcons.GhostFilled,
+                        contentDescription = s.cdOpuixMark,
+                        size = ghostIconSize,
+                        tint = colors.textPrimary,
+                        modifier = Modifier.graphicsLayer {
+                            alpha = incogGhostAlpha
+                        },
+                    )
+                }
+
+                Spacer(Modifier.height(emblemSpacerHeight))
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer { alpha = incogTextAlpha },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = if (isCompactHeight) 32.dp else 44.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = s.incognitoTitle,
+                            style = if (isCompactHeight) {
+                                OpuixTheme.typography.displaySerif.copy(
+                                    fontSize = 24.sp,
+                                    lineHeight = 30.sp,
+                                )
+                            } else {
+                                OpuixTheme.typography.displaySerif
+                            },
+                            color = colors.textPrimary,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    Spacer(Modifier.height(if (isCompactHeight) 6.dp else 12.dp))
+                    Text(
+                        text = s.incognitoSubtitle,
+                        style = OpuixTheme.typography.bodySmall,
+                        color = colors.textTertiary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatConversationFeed(
+    padding: PaddingValues,
+    snowEnabled: Boolean,
+    useSerifResponse: Boolean,
+    isGenerating: Boolean,
+    voiceModeActive: Boolean,
+    messages: List<ChatMessage>,
+    onOpenThinking: (ChatMessage) -> Unit,
+    onEditUserMessage: (ChatMessage) -> Unit,
+    onSelectTextUserMessage: (ChatMessage) -> Unit,
+    onRegenerate: (Int) -> Unit,
+    onFeedback: ((Boolean) -> Unit)?,
+    findQuery: String,
+    findMatches: List<ChatTextMatch>,
+    activeFindMatchIndex: Int,
+    lastSentBubbleLaunch: Pair<Int, Offset>?,
+    editingMessageId: Int?,
+) {
+    val colors = OpuixTheme.colors
+    val s = LocalGalleryStrings.current
+    val scrollState = rememberScrollState()
+    val coroutineScope = rememberCoroutineScope()
+    val clipboardManager = LocalClipboardManager.current
+    val density = LocalDensity.current
+    val distanceFromBottom by remember {
+        derivedStateOf { (scrollState.maxValue - scrollState.value).coerceAtLeast(0) }
+    }
+    var userScrolledUp by remember { mutableStateOf(false) }
+
+    LaunchedEffect(scrollState.isScrollInProgress, distanceFromBottom) {
+        if (scrollState.isScrollInProgress) {
+            userScrolledUp = distanceFromBottom > 80
+        } else if (distanceFromBottom <= 24) {
+            userScrolledUp = false
+        }
+    }
+
+    val lastMsg = messages.lastOrNull()
+    val lastLen = lastMsg?.text?.length ?: 0
+    val lastThinking = lastMsg?.isThinkingPhase ?: false
+
+    LaunchedEffect(messages.size) {
+        userScrolledUp = false
+        scrollState.animateScrollTo(scrollState.maxValue)
+    }
+    LaunchedEffect(lastLen, lastThinking, scrollState.maxValue) {
+        if (!userScrolledUp && scrollState.maxValue > 0) {
+            scrollState.scrollTo(scrollState.maxValue)
+        }
+    }
+
+    val normalizedFind = findQuery.trim()
+    val messageTopY = remember { mutableStateMapOf<Int, Float>() }
+    val activeMatch = if (normalizedFind.isNotEmpty() && findMatches.isNotEmpty()) {
+        findMatches[activeFindMatchIndex.coerceIn(0, findMatches.lastIndex)]
+    } else {
+        null
+    }
+
+    LaunchedEffect(activeMatch?.messageId, activeFindMatchIndex, normalizedFind) {
+        if (activeMatch != null) {
+            val targetY = messageTopY[activeMatch.messageId]
+            if (targetY != null) {
+                val topClearancePx = with(density) { 88.dp.roundToPx() }
+                scrollState.animateScrollTo((targetY.roundToInt() - topClearancePx).coerceAtLeast(0))
+            }
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(scrollState)
+                .padding(
+                    start = 20.dp,
+                    end = 20.dp,
+                    top = if (normalizedFind.isNotEmpty()) 78.dp else 20.dp,
+                    bottom = padding.calculateBottomPadding() + 42.dp,
+                ),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 728.dp)
+                    .fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                messages.forEachIndexed { idx, msg ->
+                    val isLastMessage = idx == messages.lastIndex
+                    val isStreamingThis = isGenerating && isLastMessage && !msg.isUser
+                    val activeLocalOcc = if (activeMatch != null && activeMatch.messageId == msg.id) {
+                        activeMatch.occurrenceInMessage
+                    } else {
+                        -1
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onGloballyPositioned { coords ->
+                                messageTopY[msg.id] = coords.positionInParent().y
+                            },
+                    ) {
+                        if (msg.isUser) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                EditorialUserBubble(
+                                    msg = msg,
+                                    snowEnabled = snowEnabled,
+                                    launchOriginInRoot = if (lastSentBubbleLaunch?.first == msg.id) {
+                                        lastSentBubbleLaunch.second
+                                    } else {
+                                        null
+                                    },
+                                    findQuery = normalizedFind,
+                                    activeLocalMatchIndex = activeLocalOcc,
+                                    onCopy = {
+                                        clipboardManager.setText(AnnotatedString(msg.text))
+                                    },
+                                    onSelectText = { onSelectTextUserMessage(msg) },
+                                    onEdit = { onEditUserMessage(msg) },
+                                )
+                                if (editingMessageId == msg.id) {
+                                    Spacer(Modifier.height(20.dp))
+                                    Text(
+                                        text = s.editedRestartHint,
+                                        style = OpuixTheme.typography.caption.copy(fontSize = 12.sp),
+                                        color = colors.textTertiary,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+                        } else {
+                            EditorialAssistantTurn(
+                                msg = msg,
+                                useSerifResponse = useSerifResponse,
+                                isStreaming = isStreamingThis,
+                                isLastAssistant = isLastMessage,
+                                voiceModeActive = voiceModeActive,
+                                findQuery = normalizedFind,
+                                activeLocalMatchIndex = activeLocalOcc,
+                                onOpenThinking = { onOpenThinking(msg) },
+                                onCopy = { plainText ->
+                                    clipboardManager.setText(AnnotatedString(plainText))
+                                },
+                                onShare = {
+                                    clipboardManager.setText(AnnotatedString(msg.text.replace("**", "")))
+                                },
+                                onRegenerate = { onRegenerate(msg.id) },
+                                onFeedback = onFeedback,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Smooth 180dp bottom vertical gradient dim mask above Voice Dock during in-chat live voice
+        if (voiceModeActive) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(180.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            0.00f to Color.Transparent,
+                            0.55f to colors.surfaceSheet.copy(alpha = 0.88f),
+                            1.00f to colors.surfaceSheet,
+                        ),
+                    ),
+            )
+        }
+
+        // Centered 38dp Floating Scroll-to-Bottom Button above ComposerBar (only when user scrolled up)
+        val showScrollDown = userScrolledUp && distanceFromBottom > 120 && !voiceModeActive
+        AnimatedVisibility(
+            visible = showScrollDown,
+            enter = fadeIn(tween(150)) + scaleIn(tween(150), initialScale = 0.88f),
+            exit = fadeOut(tween(120)),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = padding.calculateBottomPadding() + 10.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .shadow(
+                        elevation = if (colors.isDark) 4.dp else 6.dp,
+                        shape = OpuixTheme.shapes.circle,
+                        ambientColor = colors.shadow,
+                        spotColor = colors.shadow,
+                    )
+                    .clip(OpuixTheme.shapes.circle)
+                    .background(colors.surface, OpuixTheme.shapes.circle)
+                    .border(0.75.dp, colors.borderSubtle, OpuixTheme.shapes.circle)
+                    .clickable(role = Role.Button) {
+                        userScrolledUp = false
+                        coroutineScope.launch {
+                            scrollState.animateScrollTo(scrollState.maxValue)
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = OpuixIcons.ArrowDown,
+                    contentDescription = s.cdScrollToBottom,
+                    size = 18.dp,
+                    tint = colors.textPrimary,
+                )
             }
         }
     }
@@ -1055,38 +1129,6 @@ private fun EditorialAssistantTurn(
 ) {
     val colors = OpuixTheme.colors
     val s = LocalGalleryStrings.current
-    val scope = rememberCoroutineScope()
-
-    val proseStyle = if (useSerifResponse) {
-        OpuixTheme.typography.serifBody.copy(
-            fontSize = 16.sp,
-            lineHeight = 26.sp,
-        )
-    } else {
-        OpuixTheme.typography.bodyMedium.copy(
-            fontSize = 16.sp,
-            lineHeight = 26.sp,
-        )
-    }
-
-    var copied by remember(msg.id) { mutableStateOf(false) }
-    var isSpeaking by remember(msg.id) { mutableStateOf(false) }
-    var reaction by remember(msg.id) { mutableIntStateOf(0) }
-    var upFlash by remember(msg.id) { mutableStateOf(false) }
-    val upRotation = remember(msg.id) { Animatable(0f) }
-    val upOffsetY = remember(msg.id) { Animatable(0f) }
-    val downRotation = remember(msg.id) { Animatable(0f) }
-    val downOffsetY = remember(msg.id) { Animatable(0f) }
-    val refreshRotation = remember(msg.id) { Animatable(0f) }
-    var upAnimJob by remember(msg.id) { mutableStateOf<Job?>(null) }
-    var downAnimJob by remember(msg.id) { mutableStateOf<Job?>(null) }
-
-    LaunchedEffect(copied) {
-        if (copied) {
-            delay(1800L)
-            copied = false
-        }
-    }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -1141,347 +1183,421 @@ private fun EditorialAssistantTurn(
         // Editorial Serif Streaming Prose (zero block cursor, 22-char leading-edge alpha ramp)
         // Once settled, rich Markdown replies render via OpuixMarkdown with live Find-in-Chat highlights.
         if (msg.text.isNotEmpty()) {
-            val useRichMarkdown = remember(msg.text, isStreaming) {
-                !isStreaming && containsRichMarkdown(msg.text)
-            }
-            val passiveHighlight = SpanStyle(
-                background = if (colors.isDark) Color(0xFF5C4813) else Color(0xFFFCE8A6),
+            EditorialAssistantProse(
+                msg = msg,
+                useSerifResponse = useSerifResponse,
+                isStreaming = isStreaming,
+                findQuery = findQuery,
+                activeLocalMatchIndex = activeLocalMatchIndex,
             )
-            val activeHighlight = SpanStyle(
-                background = if (colors.isDark) Color(0xFFB8741A) else Color(0xFFF5B942),
-                color = if (colors.isDark) Color(0xFFFFFBF2) else Color(0xFF141413),
-            )
-            val proseContent: @Composable () -> Unit = {
-                if (useRichMarkdown) {
-                    OpuixMarkdown(
-                        markdown = msg.text,
-                        useSerif = useSerifResponse,
-                        expandSheetWrapLabel = s.codeWrapLongLines,
-                        codeTitleSuffix = s.codeSheetTitleSuffix,
-                        highlightQuery = findQuery,
-                        activeHighlightIndex = activeLocalMatchIndex,
-                    )
-                } else {
-                    val blocks = remember(msg.text) { parseEditorialBlocks(msg.text) }
-                    val totalLines = blocks.sumOf { it.lines.size }
-                    var totalRenderedChars = 0
-                    var seenLine = 0
-                    blocks.forEach { block ->
-                        block.lines.forEach { line ->
-                            seenLine++
-                            totalRenderedChars += countRenderedEditorialChars(
-                                content = line.content,
-                                isStreamingLastLine = isStreaming && seenLine == totalLines,
-                            )
-                        }
-                    }
-
-                    var runningOffset = 0
-                    var runningMatchOcc = 0
-                    var lineCounter = 0
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        blocks.forEach { block ->
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                block.lines.forEach { line ->
-                                    lineCounter++
-                                    val isLastLine = lineCounter == totalLines
-                                    val (annotated, emittedCount, lineMatches) = buildEditorialLineAnnotatedString(
-                                        content = line.content,
-                                        startGlobalIndex = runningOffset,
-                                        totalRenderedChars = totalRenderedChars,
-                                        isStreaming = isStreaming,
-                                        isLastLine = isLastLine,
-                                        textColor = colors.textPrimary,
-                                        boldWeight = OpuixFontWeights.Bold,
-                                        findQuery = findQuery,
-                                        startMatchOccurrence = runningMatchOcc,
-                                        activeLocalMatchIndex = activeLocalMatchIndex,
-                                        passiveHighlight = passiveHighlight,
-                                        activeHighlight = activeHighlight,
-                                    )
-                                    runningOffset += emittedCount
-                                    runningMatchOcc += lineMatches
-
-                                    if (line.isBullet) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.Top,
-                                        ) {
-                                            Text(
-                                                text = "•",
-                                                style = proseStyle,
-                                                color = colors.textPrimary,
-                                                modifier = Modifier.padding(end = 10.dp),
-                                            )
-                                            Text(
-                                                text = annotated,
-                                                style = proseStyle,
-                                                color = colors.textPrimary,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                        }
-                                    } else {
-                                        Text(
-                                            text = annotated,
-                                            style = proseStyle,
-                                            color = colors.textPrimary,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if (msg.isVoiceTurn) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(
-                        imageVector = OpuixIcons.VoiceWaveform,
-                        contentDescription = null,
-                        size = 18.dp,
-                        tint = colors.accent,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                    Box(modifier = Modifier.weight(1f)) {
-                        proseContent()
-                    }
-                }
-            } else {
-                proseContent()
-            }
         }
 
         // Completed Action Row (5 icons on earlier turns, 6th RefreshCw ONLY on isLastAssistant)
         val isCompleted = !isStreaming && !msg.isThinkingPhase && msg.text.isNotBlank()
         if (isCompleted) {
-            val upSettledColor = if (colors.isDark) Color(0xFFE6E6E4) else Color(0xFF555754)
-            val downSettledColor = if (colors.isDark) Color(0xFFE6E6E4) else Color(0xFF575755)
-            val upTint by animateColorAsState(
-                targetValue = when {
-                    upFlash -> Color(0xFFC6613F)
-                    reaction == 1 -> upSettledColor
-                    else -> colors.textSecondary
-                },
-                animationSpec = tween(160),
-                label = "thumbsUpTint",
+            EditorialAssistantActionBar(
+                msg = msg,
+                isLastAssistant = isLastAssistant,
+                voiceModeActive = voiceModeActive,
+                onCopy = onCopy,
+                onShare = onShare,
+                onRegenerate = onRegenerate,
+                onFeedback = onFeedback,
             )
-            val downTint by animateColorAsState(
-                targetValue = if (reaction == -1) downSettledColor else colors.textSecondary,
-                animationSpec = tween(160),
-                label = "thumbsDownTint",
-            )
+        }
+    }
+}
 
-            Spacer(Modifier.height(20.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+@Composable
+private fun EditorialAssistantProse(
+    msg: ChatMessage,
+    useSerifResponse: Boolean,
+    isStreaming: Boolean,
+    findQuery: String,
+    activeLocalMatchIndex: Int,
+) {
+    val colors = OpuixTheme.colors
+    val s = LocalGalleryStrings.current
+    val proseStyle = if (useSerifResponse) {
+        OpuixTheme.typography.serifBody.copy(
+            fontSize = 16.sp,
+            lineHeight = 26.sp,
+        )
+    } else {
+        OpuixTheme.typography.bodyMedium.copy(
+            fontSize = 16.sp,
+            lineHeight = 26.sp,
+        )
+    }
+    val useRichMarkdown = remember(msg.text, isStreaming) {
+        !isStreaming && containsRichMarkdown(msg.text)
+    }
+    val passiveHighlight = SpanStyle(
+        background = if (colors.isDark) Color(0xFF5C4813) else Color(0xFFFCE8A6),
+    )
+    val activeHighlight = SpanStyle(
+        background = if (colors.isDark) Color(0xFFB8741A) else Color(0xFFF5B942),
+        color = if (colors.isDark) Color(0xFFFFFBF2) else Color(0xFF141413),
+    )
+    val proseContent: @Composable () -> Unit = {
+        if (useRichMarkdown) {
+            OpuixMarkdown(
+                markdown = msg.text,
+                useSerif = useSerifResponse,
+                expandSheetWrapLabel = s.codeWrapLongLines,
+                codeTitleSuffix = s.codeSheetTitleSuffix,
+                highlightQuery = findQuery,
+                activeHighlightIndex = activeLocalMatchIndex,
+            )
+        } else {
+            val blocks = remember(msg.text) { parseEditorialBlocks(msg.text) }
+            val totalLines = blocks.sumOf { it.lines.size }
+            var totalRenderedChars = 0
+            var seenLine = 0
+            blocks.forEach { block ->
+                block.lines.forEach { line ->
+                    seenLine++
+                    totalRenderedChars += countRenderedEditorialChars(
+                        content = line.content,
+                        isStreamingLastLine = isStreaming && seenLine == totalLines,
+                    )
+                }
+            }
+
+            var runningOffset = 0
+            var runningMatchOcc = 0
+            var lineCounter = 0
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                // 1. Copy -> AnimatedCheckmark morph (zero snackbar)
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(OpuixTheme.shapes.circle)
-                        .clickable(role = Role.Button) {
-                            copied = true
-                            onCopy(msg.text.replace("**", ""))
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    AnimatedContent(
-                        targetState = copied,
-                        transitionSpec = {
-                            (
-                                scaleIn(
-                                    animationSpec = OpuixMotion.springExpressiveFastSpatial(),
-                                    initialScale = 0.4f,
-                                ) + fadeIn(tween(140))
-                                ) togetherWith (
-                                scaleOut(
-                                    animationSpec = tween(110),
-                                    targetScale = 0.4f,
-                                ) + fadeOut(tween(100))
+                blocks.forEach { block ->
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        block.lines.forEach { line ->
+                            lineCounter++
+                            val isLastLine = lineCounter == totalLines
+                            val (annotated, emittedCount, lineMatches) = buildEditorialLineAnnotatedString(
+                                content = line.content,
+                                startGlobalIndex = runningOffset,
+                                totalRenderedChars = totalRenderedChars,
+                                isStreaming = isStreaming,
+                                isLastLine = isLastLine,
+                                textColor = colors.textPrimary,
+                                boldWeight = OpuixFontWeights.Bold,
+                                findQuery = findQuery,
+                                startMatchOccurrence = runningMatchOcc,
+                                activeLocalMatchIndex = activeLocalMatchIndex,
+                                passiveHighlight = passiveHighlight,
+                                activeHighlight = activeHighlight,
+                            )
+                            runningOffset += emittedCount
+                            runningMatchOcc += lineMatches
+
+                            if (line.isBullet) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.Top,
+                                ) {
+                                    Text(
+                                        text = "•",
+                                        style = proseStyle,
+                                        color = colors.textPrimary,
+                                        modifier = Modifier.padding(end = 10.dp),
+                                    )
+                                    Text(
+                                        text = annotated,
+                                        style = proseStyle,
+                                        color = colors.textPrimary,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = annotated,
+                                    style = proseStyle,
+                                    color = colors.textPrimary,
                                 )
-                        },
-                        label = "copyCheckMorph",
-                    ) { isCopied ->
-                        if (isCopied) {
-                            AnimatedCheckmark(
-                                checked = true,
-                                size = 16.dp,
-                                strokeWidth = 2.dp,
-                                color = Color(0xFF2E7D32),
-                                animateOnFirstCompose = true,
-                            )
-                        } else {
-                            Icon(
-                                imageVector = OpuixIcons.Copy,
-                                contentDescription = s.chatActionCopy,
-                                size = 16.dp,
-                                tint = colors.textSecondary,
-                            )
+                            }
                         }
                     }
                 }
+            }
+        }
+    }
+    if (msg.isVoiceTurn) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = OpuixIcons.VoiceWaveform,
+                contentDescription = null,
+                size = 18.dp,
+                tint = colors.accent,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            Box(modifier = Modifier.weight(1f)) {
+                proseContent()
+            }
+        }
+    } else {
+        proseContent()
+    }
+}
 
-                if (!voiceModeActive) {
-                    // 2. Share
-                    ChatActionIconButton(
-                        icon = OpuixIcons.Share,
-                        contentDescription = s.chatActionShare,
-                        tint = colors.textSecondary,
-                        onClick = onShare,
-                    )
+@Composable
+private fun EditorialAssistantActionBar(
+    msg: ChatMessage,
+    isLastAssistant: Boolean,
+    voiceModeActive: Boolean,
+    onCopy: (String) -> Unit,
+    onShare: () -> Unit,
+    onRegenerate: () -> Unit,
+    onFeedback: ((Boolean) -> Unit)?,
+) {
+    val colors = OpuixTheme.colors
+    val s = LocalGalleryStrings.current
+    val scope = rememberCoroutineScope()
 
-                    // 3. Speak
-                    ChatActionIconButton(
-                        icon = if (isSpeaking) OpuixIcons.Pause else OpuixIcons.Play,
-                        contentDescription = if (isSpeaking) s.chatActionPauseSpeak else s.chatActionSpeak,
-                        tint = if (isSpeaking) colors.accent else colors.textSecondary,
-                        onClick = { isSpeaking = !isSpeaking },
-                    )
-                }
+    var copied by remember(msg.id) { mutableStateOf(false) }
+    var isSpeaking by remember(msg.id) { mutableStateOf(false) }
+    var reaction by remember(msg.id) { mutableIntStateOf(0) }
+    var upFlash by remember(msg.id) { mutableStateOf(false) }
+    val upRotation = remember(msg.id) { Animatable(0f) }
+    val upOffsetY = remember(msg.id) { Animatable(0f) }
+    val downRotation = remember(msg.id) { Animatable(0f) }
+    val downOffsetY = remember(msg.id) { Animatable(0f) }
+    val refreshRotation = remember(msg.id) { Animatable(0f) }
+    var upAnimJob by remember(msg.id) { mutableStateOf<Job?>(null) }
+    var downAnimJob by remember(msg.id) { mutableStateOf<Job?>(null) }
 
-                // 4. ThumbsUp (3-stage 480ms tilt + lift + terracotta flash -> ThumbsUpFilled)
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(OpuixTheme.shapes.circle)
-                        .clickable(role = Role.Button) {
-                            upAnimJob?.cancel()
-                            if (reaction == 1) {
-                                reaction = 0
-                                upFlash = false
-                                upAnimJob = scope.launch {
-                                    upRotation.animateTo(0f, tween(140))
-                                    upOffsetY.animateTo(0f, tween(140))
-                                }
-                            } else {
-                                downAnimJob?.cancel()
-                                reaction = 1
-                                onFeedback?.invoke(true)
-                                upAnimJob = scope.launch {
-                                    upFlash = false
-                                    val lift1 = launch { upOffsetY.animateTo(-2f, tween(140, easing = FastOutSlowInEasing)) }
-                                    upRotation.animateTo(-18f, tween(140, easing = FastOutSlowInEasing))
-                                    lift1.join()
-                                    upFlash = true
-                                    val lift2 = launch { upOffsetY.animateTo(-0.5f, tween(170, easing = FastOutSlowInEasing)) }
-                                    upRotation.animateTo(6f, tween(170, easing = FastOutSlowInEasing))
-                                    lift2.join()
-                                    upFlash = false
-                                    val settle = launch { upOffsetY.animateTo(0f, tween(170, easing = FastOutSlowInEasing)) }
-                                    upRotation.animateTo(0f, tween(170, easing = FastOutSlowInEasing))
-                                    settle.join()
-                                }
-                            }
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = if (reaction == 1) OpuixIcons.ThumbsUpFilled else OpuixIcons.ThumbsUp,
-                        contentDescription = s.chatActionLike,
-                        size = 16.dp,
-                        tint = upTint,
-                        modifier = Modifier.graphicsLayer {
-                            rotationZ = upRotation.value
-                            translationY = upOffsetY.value.dp.toPx()
-                        },
-                    )
-                }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1800L)
+            copied = false
+        }
+    }
 
-                // 5. ThumbsDown (nod -18° + +2dp downward -> ThumbsDownFilled)
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(OpuixTheme.shapes.circle)
-                        .clickable(role = Role.Button) {
-                            downAnimJob?.cancel()
-                            if (reaction == -1) {
-                                reaction = 0
-                                downAnimJob = scope.launch {
-                                    downRotation.animateTo(0f, tween(140))
-                                    downOffsetY.animateTo(0f, tween(140))
-                                }
-                            } else {
-                                upAnimJob?.cancel()
-                                upFlash = false
-                                reaction = -1
-                                onFeedback?.invoke(false)
-                                downAnimJob = scope.launch {
-                                    val dip = launch { downOffsetY.animateTo(2f, tween(160, easing = FastOutSlowInEasing)) }
-                                    downRotation.animateTo(-18f, tween(160, easing = FastOutSlowInEasing))
-                                    dip.join()
-                                    val settle = launch { downOffsetY.animateTo(0f, tween(200, easing = FastOutSlowInEasing)) }
-                                    downRotation.animateTo(0f, tween(200, easing = FastOutSlowInEasing))
-                                    settle.join()
-                                }
-                            }
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = if (reaction == -1) OpuixIcons.ThumbsDownFilled else OpuixIcons.ThumbsDown,
-                        contentDescription = s.chatActionDislike,
-                        size = 16.dp,
-                        tint = downTint,
-                        modifier = Modifier.graphicsLayer {
-                            rotationZ = downRotation.value
-                            translationY = downOffsetY.value.dp.toPx()
-                        },
-                    )
-                }
+    val upSettledColor = if (colors.isDark) Color(0xFFE6E6E4) else Color(0xFF555754)
+    val downSettledColor = if (colors.isDark) Color(0xFFE6E6E4) else Color(0xFF575755)
+    val upTint by animateColorAsState(
+        targetValue = when {
+            upFlash -> Color(0xFFC6613F)
+            reaction == 1 -> upSettledColor
+            else -> colors.textSecondary
+        },
+        animationSpec = tween(160),
+        label = "thumbsUpTint",
+    )
+    val downTint by animateColorAsState(
+        targetValue = if (reaction == -1) downSettledColor else colors.textSecondary,
+        animationSpec = tween(160),
+        label = "thumbsDownTint",
+    )
 
-                // 6. Regenerate (RefreshCw with 360° spin — ONLY on last assistant turn outside live voice)
-                if (isLastAssistant && !voiceModeActive) {
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(OpuixTheme.shapes.circle)
-                            .clickable(role = Role.Button) {
-                                scope.launch {
-                                    refreshRotation.snapTo(0f)
-                                    refreshRotation.animateTo(360f, tween(420, easing = FastOutSlowInEasing))
-                                }
-                                onRegenerate()
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = OpuixIcons.RefreshCw,
-                            contentDescription = s.chatActionRegenerate,
-                            size = 16.dp,
-                            tint = colors.textSecondary,
-                            modifier = Modifier.graphicsLayer {
-                                rotationZ = refreshRotation.value
-                            },
+    Spacer(Modifier.height(20.dp))
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        // 1. Copy -> AnimatedCheckmark morph (zero snackbar)
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(OpuixTheme.shapes.circle)
+                .clickable(role = Role.Button) {
+                    copied = true
+                    onCopy(msg.text.replace("**", ""))
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            AnimatedContent(
+                targetState = copied,
+                transitionSpec = {
+                    (
+                        scaleIn(
+                            animationSpec = OpuixMotion.springExpressiveFastSpatial(),
+                            initialScale = 0.4f,
+                        ) + fadeIn(tween(140))
+                        ) togetherWith (
+                        scaleOut(
+                            animationSpec = tween(110),
+                            targetScale = 0.4f,
+                        ) + fadeOut(tween(100))
                         )
-                    }
+                },
+                label = "copyCheckMorph",
+            ) { isCopied ->
+                if (isCopied) {
+                    AnimatedCheckmark(
+                        checked = true,
+                        size = 16.dp,
+                        strokeWidth = 2.dp,
+                        color = Color(0xFF2E7D32),
+                        animateOnFirstCompose = true,
+                    )
+                } else {
+                    Icon(
+                        imageVector = OpuixIcons.Copy,
+                        contentDescription = s.chatActionCopy,
+                        size = 16.dp,
+                        tint = colors.textSecondary,
+                    )
                 }
             }
+        }
 
-            if (isLastAssistant && !voiceModeActive) {
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = s.chatDisclaimer,
-                    style = OpuixTheme.typography.caption.copy(
-                        fontSize = 11.5.sp,
-                        lineHeight = 16.sp,
-                    ),
-                    color = colors.textTertiary,
-                    textAlign = TextAlign.Start,
+        if (!voiceModeActive) {
+            // 2. Share
+            ChatActionIconButton(
+                icon = OpuixIcons.Share,
+                contentDescription = s.chatActionShare,
+                tint = colors.textSecondary,
+                onClick = onShare,
+            )
+
+            // 3. Speak
+            ChatActionIconButton(
+                icon = if (isSpeaking) OpuixIcons.Pause else OpuixIcons.Play,
+                contentDescription = if (isSpeaking) s.chatActionPauseSpeak else s.chatActionSpeak,
+                tint = if (isSpeaking) colors.accent else colors.textSecondary,
+                onClick = { isSpeaking = !isSpeaking },
+            )
+        }
+
+        // 4. ThumbsUp (3-stage 480ms tilt + lift + terracotta flash -> ThumbsUpFilled)
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(OpuixTheme.shapes.circle)
+                .clickable(role = Role.Button) {
+                    upAnimJob?.cancel()
+                    if (reaction == 1) {
+                        reaction = 0
+                        upFlash = false
+                        upAnimJob = scope.launch {
+                            upRotation.animateTo(0f, tween(140))
+                            upOffsetY.animateTo(0f, tween(140))
+                        }
+                    } else {
+                        downAnimJob?.cancel()
+                        reaction = 1
+                        onFeedback?.invoke(true)
+                        upAnimJob = scope.launch {
+                            upFlash = false
+                            val lift1 = launch { upOffsetY.animateTo(-2f, tween(140, easing = FastOutSlowInEasing)) }
+                            upRotation.animateTo(-18f, tween(140, easing = FastOutSlowInEasing))
+                            lift1.join()
+                            upFlash = true
+                            val lift2 = launch { upOffsetY.animateTo(-0.5f, tween(170, easing = FastOutSlowInEasing)) }
+                            upRotation.animateTo(6f, tween(170, easing = FastOutSlowInEasing))
+                            lift2.join()
+                            upFlash = false
+                            val settle = launch { upOffsetY.animateTo(0f, tween(170, easing = FastOutSlowInEasing)) }
+                            upRotation.animateTo(0f, tween(170, easing = FastOutSlowInEasing))
+                            settle.join()
+                        }
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = if (reaction == 1) OpuixIcons.ThumbsUpFilled else OpuixIcons.ThumbsUp,
+                contentDescription = s.chatActionLike,
+                size = 16.dp,
+                tint = upTint,
+                modifier = Modifier.graphicsLayer {
+                    rotationZ = upRotation.value
+                    translationY = upOffsetY.value.dp.toPx()
+                },
+            )
+        }
+
+        // 5. ThumbsDown (nod -18° + +2dp downward -> ThumbsDownFilled)
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(OpuixTheme.shapes.circle)
+                .clickable(role = Role.Button) {
+                    downAnimJob?.cancel()
+                    if (reaction == -1) {
+                        reaction = 0
+                        downAnimJob = scope.launch {
+                            downRotation.animateTo(0f, tween(140))
+                            downOffsetY.animateTo(0f, tween(140))
+                        }
+                    } else {
+                        upAnimJob?.cancel()
+                        upFlash = false
+                        reaction = -1
+                        onFeedback?.invoke(false)
+                        downAnimJob = scope.launch {
+                            val dip = launch { downOffsetY.animateTo(2f, tween(160, easing = FastOutSlowInEasing)) }
+                            downRotation.animateTo(-18f, tween(160, easing = FastOutSlowInEasing))
+                            dip.join()
+                            val settle = launch { downOffsetY.animateTo(0f, tween(200, easing = FastOutSlowInEasing)) }
+                            downRotation.animateTo(0f, tween(200, easing = FastOutSlowInEasing))
+                            settle.join()
+                        }
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = if (reaction == -1) OpuixIcons.ThumbsDownFilled else OpuixIcons.ThumbsDown,
+                contentDescription = s.chatActionDislike,
+                size = 16.dp,
+                tint = downTint,
+                modifier = Modifier.graphicsLayer {
+                    rotationZ = downRotation.value
+                    translationY = downOffsetY.value.dp.toPx()
+                },
+            )
+        }
+
+        // 6. Regenerate (RefreshCw with 360° spin — ONLY on last assistant turn outside live voice)
+        if (isLastAssistant && !voiceModeActive) {
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(OpuixTheme.shapes.circle)
+                    .clickable(role = Role.Button) {
+                        scope.launch {
+                            refreshRotation.snapTo(0f)
+                            refreshRotation.animateTo(360f, tween(420, easing = FastOutSlowInEasing))
+                        }
+                        onRegenerate()
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = OpuixIcons.RefreshCw,
+                    contentDescription = s.chatActionRegenerate,
+                    size = 16.dp,
+                    tint = colors.textSecondary,
+                    modifier = Modifier.graphicsLayer {
+                        rotationZ = refreshRotation.value
+                    },
                 )
             }
         }
+    }
+
+    if (isLastAssistant && !voiceModeActive) {
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = s.chatDisclaimer,
+            style = OpuixTheme.typography.caption.copy(
+                fontSize = 11.5.sp,
+                lineHeight = 16.sp,
+            ),
+            color = colors.textTertiary,
+            textAlign = TextAlign.Start,
+        )
     }
 }
 
@@ -2012,149 +2128,17 @@ internal fun ArtifactsTab(
 
         // Zone 2 — Unified category & layout bar + curated cards
         item(key = "media_cards") {
-            Column(
-                modifier = Modifier
-                    .widthIn(max = 768.dp)
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        filterLabels.forEachIndexed { idx, label ->
-                            Chip(
-                                label = label,
-                                selected = categoryFilter == idx,
-                                showCheckmarkWhenSelected = false,
-                                onClick = { onCategoryFilterChange(idx) },
-                            )
-                        }
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Row(
-                        modifier = Modifier
-                            .height(34.dp)
-                            .clip(OpuixTheme.shapes.pill)
-                            .background(colors.surfaceAlt)
-                            .border(0.75.dp, colors.borderSubtle, OpuixTheme.shapes.pill)
-                            .padding(2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        listOf(
-                            0 to OpuixIcons.Layers,
-                            1 to OpuixIcons.Apps,
-                        ).forEach { (mode, icon) ->
-                            val selected = layoutMode.coerceIn(0, 1) == mode
-                            Box(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(CircleShape)
-                                    .background(if (selected) colors.surface else Color.Transparent)
-                                    .then(
-                                        if (selected) Modifier.border(0.75.dp, colors.borderSubtle, CircleShape)
-                                        else Modifier
-                                    )
-                                    .clickable(
-                                        role = Role.Tab,
-                                        onClick = { onLayoutModeChange(mode) },
-                                    ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = icon,
-                                    size = 16.dp,
-                                    tint = if (selected) colors.textPrimary else colors.textTertiary,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (layoutMode == 0) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        visibleLargeCards.take(2).forEach { card ->
-                            OpuixLargeMediaCard(
-                                title = card.displayTitle(s.isZh),
-                                subtitle = card.displaySubtitle(s.isZh),
-                                preset = card.preset,
-                                modifier = Modifier.fillMaxWidth(),
-                                badge = card.displayBadge(s.isZh),
-                                metaText = card.displayMeta(s.isZh),
-                                leadingIcon = card.icon,
-                                bannerHeight = 152.dp,
-                                onClick = { onSelectMediaItem(card) },
-                            )
-                        }
-                    }
-                } else {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        visibleSmallCards.take(4).chunked(2).forEach { pair ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                pair.forEach { card ->
-                                    OpuixSmallMediaCard(
-                                        title = card.displayTitle(s.isZh),
-                                        subtitle = card.displaySubtitle(s.isZh),
-                                        preset = card.preset,
-                                        modifier = Modifier.weight(1f),
-                                        icon = card.icon,
-                                        thumbnailHeight = 98.dp,
-                                        onClick = { onSelectMediaItem(card) },
-                                    )
-                                }
-                                if (pair.size == 1) {
-                                    Spacer(Modifier.weight(1f))
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .clip(OpuixTheme.shapes.pill)
-                            .clickable(onClick = onExploreMediaGallery)
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = s.artifactsSeeAll,
-                            style = OpuixTheme.typography.bodySmall.copy(fontWeight = OpuixFontWeights.Emphasized),
-                            color = colors.interactive,
-                        )
-                        Icon(
-                            imageVector = OpuixIcons.ChevronRight,
-                            size = 14.dp,
-                            tint = colors.interactive,
-                        )
-                    }
-                }
-            }
+            ArtifactsMediaCardsSection(
+                filterLabels = filterLabels,
+                categoryFilter = categoryFilter,
+                onCategoryFilterChange = onCategoryFilterChange,
+                layoutMode = layoutMode,
+                onLayoutModeChange = onLayoutModeChange,
+                visibleLargeCards = visibleLargeCards,
+                visibleSmallCards = visibleSmallCards,
+                onSelectMediaItem = onSelectMediaItem,
+                onExploreMediaGallery = onExploreMediaGallery,
+            )
         }
 
         // Zone 3 — Saved Artifacts & compact Icon Catalog entry
@@ -2187,54 +2171,226 @@ internal fun ArtifactsTab(
         }
 
         item(key = "icon_catalog_entry") {
-            Box(
+            ArtifactsIconCatalogSection(
+                previewStripIcons = previewStripIcons,
+                onOpenIconCatalog = onOpenIconCatalog,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ArtifactsMediaCardsSection(
+    filterLabels: List<String>,
+    categoryFilter: Int,
+    onCategoryFilterChange: (Int) -> Unit,
+    layoutMode: Int,
+    onLayoutModeChange: (Int) -> Unit,
+    visibleLargeCards: List<GalleryMediaSlideItem>,
+    visibleSmallCards: List<GalleryMediaSlideItem>,
+    onSelectMediaItem: (GalleryMediaSlideItem) -> Unit,
+    onExploreMediaGallery: () -> Unit,
+) {
+    val colors = OpuixTheme.colors
+    val s = LocalGalleryStrings.current
+    Column(
+        modifier = Modifier
+            .widthIn(max = 768.dp)
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
                 modifier = Modifier
-                    .widthIn(max = 768.dp)
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp),
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                SegmentedCardGroup(title = s.iconCatalogPrefix) {
-                    SuperArrow(
-                        title = s.iconCatalogPrefix,
-                        summary = s.aboutIconsSummary,
-                        leadingIcon = OpuixIcons.Apps,
-                        rightText = "${OpuixIcons.AllCatalog.size}",
-                        showChevron = true,
-                        position = SegmentedItemPosition.First,
-                        onClick = onOpenIconCatalog,
+                filterLabels.forEachIndexed { idx, label ->
+                    Chip(
+                        label = label,
+                        selected = categoryFilter == idx,
+                        showCheckmarkWhenSelected = false,
+                        onClick = { onCategoryFilterChange(idx) },
                     )
-                    val stripShape = RoundedCornerShape(
-                        topStart = 2.dp,
-                        topEnd = 2.dp,
-                        bottomStart = 18.dp,
-                        bottomEnd = 18.dp,
-                    )
-                    Row(
+                }
+            }
+            Spacer(Modifier.width(10.dp))
+            Row(
+                modifier = Modifier
+                    .height(34.dp)
+                    .clip(OpuixTheme.shapes.pill)
+                    .background(colors.surfaceAlt)
+                    .border(0.75.dp, colors.borderSubtle, OpuixTheme.shapes.pill)
+                    .padding(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                listOf(
+                    0 to OpuixIcons.Layers,
+                    1 to OpuixIcons.Apps,
+                ).forEach { (mode, icon) ->
+                    val selected = layoutMode.coerceIn(0, 1) == mode
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(stripShape)
-                            .background(colors.surface)
-                            .border(0.75.dp, colors.borderSubtle, stripShape)
-                            .clickable(onClick = onOpenIconCatalog)
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(if (selected) colors.surface else Color.Transparent)
+                            .then(
+                                if (selected) Modifier.border(0.75.dp, colors.borderSubtle, CircleShape)
+                                else Modifier
+                            )
+                            .clickable(
+                                role = Role.Tab,
+                                onClick = { onLayoutModeChange(mode) },
+                            ),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        previewStripIcons.forEach { glyph ->
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(OpuixTheme.shapes.xs)
-                                    .background(colors.surfaceAlt),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = glyph,
-                                    size = 18.dp,
-                                    tint = colors.textPrimary,
-                                )
-                            }
+                        Icon(
+                            imageVector = icon,
+                            size = 16.dp,
+                            tint = if (selected) colors.textPrimary else colors.textTertiary,
+                        )
+                    }
+                }
+            }
+        }
+
+        if (layoutMode == 0) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                visibleLargeCards.take(2).forEach { card ->
+                    OpuixLargeMediaCard(
+                        title = card.displayTitle(s.isZh),
+                        subtitle = card.displaySubtitle(s.isZh),
+                        preset = card.preset,
+                        modifier = Modifier.fillMaxWidth(),
+                        badge = card.displayBadge(s.isZh),
+                        metaText = card.displayMeta(s.isZh),
+                        leadingIcon = card.icon,
+                        bannerHeight = 152.dp,
+                        onClick = { onSelectMediaItem(card) },
+                    )
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                visibleSmallCards.take(4).chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        pair.forEach { card ->
+                            OpuixSmallMediaCard(
+                                title = card.displayTitle(s.isZh),
+                                subtitle = card.displaySubtitle(s.isZh),
+                                preset = card.preset,
+                                modifier = Modifier.weight(1f),
+                                icon = card.icon,
+                                thumbnailHeight = 98.dp,
+                                onClick = { onSelectMediaItem(card) },
+                            )
                         }
+                        if (pair.size == 1) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(OpuixTheme.shapes.pill)
+                    .clickable(onClick = onExploreMediaGallery)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = s.artifactsSeeAll,
+                    style = OpuixTheme.typography.bodySmall.copy(fontWeight = OpuixFontWeights.Emphasized),
+                    color = colors.interactive,
+                )
+                Icon(
+                    imageVector = OpuixIcons.ChevronRight,
+                    size = 14.dp,
+                    tint = colors.interactive,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArtifactsIconCatalogSection(
+    previewStripIcons: List<ImageVector>,
+    onOpenIconCatalog: () -> Unit,
+) {
+    val colors = OpuixTheme.colors
+    val s = LocalGalleryStrings.current
+    Box(
+        modifier = Modifier
+            .widthIn(max = 768.dp)
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp),
+    ) {
+        SegmentedCardGroup(title = s.iconCatalogPrefix) {
+            SuperArrow(
+                title = s.iconCatalogPrefix,
+                summary = s.aboutIconsSummary,
+                leadingIcon = OpuixIcons.Apps,
+                rightText = "${OpuixIcons.AllCatalog.size}",
+                showChevron = true,
+                position = SegmentedItemPosition.First,
+                onClick = onOpenIconCatalog,
+            )
+            val stripShape = RoundedCornerShape(
+                topStart = 2.dp,
+                topEnd = 2.dp,
+                bottomStart = 18.dp,
+                bottomEnd = 18.dp,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(stripShape)
+                    .background(colors.surface)
+                    .border(0.75.dp, colors.borderSubtle, stripShape)
+                    .clickable(onClick = onOpenIconCatalog)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                previewStripIcons.forEach { glyph ->
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(OpuixTheme.shapes.xs)
+                            .background(colors.surfaceAlt),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = glyph,
+                            size = 18.dp,
+                            tint = colors.textPrimary,
+                        )
                     }
                 }
             }

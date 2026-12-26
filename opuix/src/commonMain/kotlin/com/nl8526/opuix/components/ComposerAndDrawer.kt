@@ -114,6 +114,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
@@ -225,7 +226,6 @@ fun ComposerBar(
         animationSpec = tween(180, easing = OpuixMotion.EaseOut),
         label = "composerDictation",
     )
-    val currentIsDictating by rememberUpdatedState(isDictating)
 
     val primaryMode = when {
         isGenerating -> ComposerPrimaryMode.Stop
@@ -257,69 +257,8 @@ fun ComposerBar(
         },
         animationSpec = OpuixMotion.springFastEffects(),
     )
-    val incognitoBorderProgress = remember { Animatable(if (incognito) 1f else 0f) }
-    LaunchedEffect(incognito) {
-        if (incognito) {
-            if (incognitoBorderProgress.value < 0.999f) {
-                if (incognitoBorderProgress.value <= 0.01f) {
-                    delay(150L)
-                    incognitoBorderProgress.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(230, easing = OpuixMotion.EaseOut),
-                    )
-                } else {
-                    val dur = (230f * (1f - incognitoBorderProgress.value)).roundToInt().coerceAtLeast(50)
-                    incognitoBorderProgress.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(dur, easing = OpuixMotion.EaseOut),
-                    )
-                }
-            }
-        } else {
-            if (incognitoBorderProgress.value > 0.001f) {
-                val dur = (240f * incognitoBorderProgress.value).roundToInt().coerceAtLeast(50)
-                incognitoBorderProgress.animateTo(
-                    targetValue = 0f,
-                    animationSpec = tween(dur, easing = OpuixMotion.EaseExit),
-                )
-            }
-        }
-    }
-    val leftHalfBorderPath = remember { Path() }
-    val rightHalfBorderPath = remember { Path() }
-    val leftTrimmedBorderPath = remember { Path() }
-    val rightTrimmedBorderPath = remember { Path() }
-    val borderPathMeasure = remember { PathMeasure() }
-
-    val attachInteraction = remember { MutableInteractionSource() }
-    val attachPressed by attachInteraction.collectIsPressedAsState()
-    val attachScale by animateFloatAsState(
-        targetValue = if (attachPressed) OpuixMotion.PressScaleIcon else 1f,
-        animationSpec = OpuixMotion.springFastSpatial(OpuixMotion.FineVisibilityThreshold),
-    )
-    val attachRotation by animateFloatAsState(
-        targetValue = if (attachMenuExpanded || isDictating) 45f else 0f,
-        animationSpec = if (isDictating || dictationFraction > 0.01f) {
-            tween(180, easing = OpuixMotion.EaseOut)
-        } else {
-            OpuixMotion.springExpressiveFastSpatial()
-        },
-        label = "composerAttachRotation",
-    )
-
-    val micInteraction = remember { MutableInteractionSource() }
-    val micPressed by micInteraction.collectIsPressedAsState()
-    val micScale by animateFloatAsState(
-        targetValue = if (micPressed) OpuixMotion.PressScaleIcon else 1f,
-        animationSpec = OpuixMotion.springFastSpatial(OpuixMotion.FineVisibilityThreshold),
-    )
-
-    val primaryInteraction = remember { MutableInteractionSource() }
-    val primaryPressed by primaryInteraction.collectIsPressedAsState()
-    val primaryScale by animateFloatAsState(
-        targetValue = if (primaryPressed) 0.90f else 1f,
-        animationSpec = OpuixMotion.springFastSpatial(OpuixMotion.FineVisibilityThreshold),
-    )
+    val incognitoBorderProgress = rememberIncognitoBorderProgress(incognito)
+    val borderPaths = remember { ComposerBorderPaths() }
 
     val handlePrimaryClick: () -> Unit = {
         if (isGenerating && onStopClick != null) {
@@ -351,36 +290,316 @@ fun ComposerBar(
         showVoiceShortcutWhenTyped &&
         (onVoiceClick != null || onMicClick != null)
 
+    val snowState = rememberComposerSnowdriftState(
+        snowfallEnabled = snowfallEnabled,
+        isDictating = isDictating,
+        snowfallState = snowfallState,
+        snowTiltX = snowTiltX,
+        densityPx = densityPx,
+    )
+    val snowCapAlpha by animateFloatAsState(
+        targetValue = if (snowfallEnabled && !isDictating) 1f else 0f,
+        animationSpec = tween(if (snowfallEnabled && !isDictating) 500 else 250, easing = OpuixMotion.EaseOut),
+        label = "snowdriftAlpha",
+    )
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .composerLocalSnowBrush(
+                snowState = snowState,
+                enabled = snowfallEnabled && snowfallState == null && !isDictating,
+                densityPx = densityPx,
+            )
+            .padding(
+                start = OpuixTheme.spacing.chromeHorizontal,
+                end = OpuixTheme.spacing.chromeHorizontal,
+                top = 6.dp,
+                bottom = 14.dp,
+            ),
+    ) {
+        // Zero-shift unclipped snowdrift cap drawn BEHIND Composer capsule Z-order (pure Canvas)
+        if (snowCapAlpha > 0.01f) {
+            ComposerSnowdriftCanvas(
+                snowState = snowState,
+                snowCapAlpha = snowCapAlpha,
+                cornerRadius = cornerRadius,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(46.dp)
+                    .align(Alignment.TopCenter)
+                    .offset(y = (-26).dp),
+            )
+        }
+
+        // Composer capsule (sits IN FRONT of snowdrift cap base)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = if (isDictating) 56.dp else 54.dp)
+                .onGloballyPositioned { coords ->
+                    val p = coords.positionInRoot()
+                    snowState.capsuleLeftInRoot = p.x
+                    snowState.capsuleTopInRoot = p.y
+                    snowState.capsuleWidthPx = coords.size.width.toFloat()
+                    snowState.capsuleHeightPx = coords.size.height.toFloat()
+                }
+                .graphicsLayer {
+                    val dashP = incognitoBorderProgress().coerceIn(0f, 1f)
+                    val settleScale = 1f - 0.008f * sin(dashP * PI).toFloat()
+                    scaleX = settleScale
+                    scaleY = settleScale
+                }
+                .shadow(
+                    elevation = shadowElevation,
+                    shape = capsuleShape,
+                    ambientColor = colors.shadow,
+                    spotColor = colors.shadow,
+                )
+                .clip(capsuleShape)
+                .background(composerFill, capsuleShape)
+                .drawComposerCapsuleBorder(
+                    dashProgress = incognitoBorderProgress,
+                    borderColor = borderColor,
+                    cornerRadius = cornerRadius,
+                    isDark = colors.isDark,
+                    paths = borderPaths,
+                )
+                .padding(horizontal = 8.dp, vertical = 7.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                ComposerStatusBanners(
+                    isEditingMessage = isEditingMessage,
+                    editingBannerLabel = editingBannerLabel,
+                    onCancelEdit = onCancelEdit,
+                    isTranscribing = isTranscribing,
+                    transcribingTitle = transcribingTitle,
+                    transcribingSubtitle = transcribingSubtitle,
+                )
+
+                ComposerMorphLayout(
+                    value = value,
+                    onValueChange = onValueChange,
+                    placeholder = placeholder,
+                    fieldInteraction = fieldInteraction,
+                    expanded = expanded,
+                    expandFraction = expandFraction,
+                    isDictating = isDictating,
+                    dictationFraction = dictationFraction,
+                    dictationLevel = dictationLevel,
+                    dictationSampleSeq = dictationSampleSeq,
+                    attachMenuExpanded = attachMenuExpanded,
+                    onAttachClick = onAttachClick,
+                    attachMenuContent = attachMenuContent,
+                    onCancelDictation = onCancelDictation,
+                    onFinishDictation = onFinishDictation,
+                    onSendDictation = onSendDictation,
+                    onTextFieldOriginInRootChanged = onTextFieldOriginInRootChanged,
+                    keyboardOptions = keyboardOptions,
+                    keyboardActions = keyboardActions,
+                    hasChips = hasChips,
+                    modelLabel = modelLabel,
+                    effortLabel = effortLabel,
+                    onModelClick = onModelClick,
+                    modelMenuContent = modelMenuContent,
+                    thinkingEnabled = thinkingEnabled,
+                    onThinkingToggle = onThinkingToggle,
+                    thinkingLabel = thinkingLabel,
+                    showVoiceShortcut = showVoiceShortcut,
+                    onVoiceClick = onVoiceClick,
+                    onMicClick = onMicClick,
+                    showMic = showMic,
+                    isGenerating = isGenerating,
+                    primaryMode = primaryMode,
+                    primaryEnabled = (isGenerating && onStopClick != null) || onPrimaryActionClick != null,
+                    onPrimaryClick = handlePrimaryClick,
+                )
+            }
+        }
+    }
+}
+
+private class ComposerBorderPaths {
+    val leftHalf = Path()
+    val rightHalf = Path()
+    val leftTrimmed = Path()
+    val rightTrimmed = Path()
+    val measure = PathMeasure()
+}
+
+@Composable
+private fun rememberIncognitoBorderProgress(incognito: Boolean): () -> Float {
+    val progress = remember { Animatable(if (incognito) 1f else 0f) }
+    LaunchedEffect(incognito) {
+        if (incognito) {
+            if (progress.value < 0.999f) {
+                if (progress.value <= 0.01f) {
+                    delay(150L)
+                    progress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(230, easing = OpuixMotion.EaseOut),
+                    )
+                } else {
+                    val dur = (230f * (1f - progress.value)).roundToInt().coerceAtLeast(50)
+                    progress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(dur, easing = OpuixMotion.EaseOut),
+                    )
+                }
+            }
+        } else {
+            if (progress.value > 0.001f) {
+                val dur = (240f * progress.value).roundToInt().coerceAtLeast(50)
+                progress.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(dur, easing = OpuixMotion.EaseExit),
+                )
+            }
+        }
+    }
+    return { progress.value }
+}
+
+private fun Modifier.drawComposerCapsuleBorder(
+    dashProgress: () -> Float,
+    borderColor: Color,
+    cornerRadius: Dp,
+    isDark: Boolean,
+    paths: ComposerBorderPaths,
+): Modifier = drawWithContent {
+    drawContent()
+    val dashP = dashProgress().coerceIn(0f, 1f)
+    if (dashP < 0.995f) {
+        val solidStrokePx = 1.dp.toPx()
+        val solidInset = solidStrokePx / 2f
+        val solidR = (cornerRadius.toPx() - solidInset).coerceAtLeast(0f)
+        drawRoundRect(
+            color = borderColor.copy(alpha = borderColor.alpha * (1f - dashP)),
+            topLeft = Offset(solidInset, solidInset),
+            size = Size(size.width - solidStrokePx, size.height - solidStrokePx),
+            cornerRadius = CornerRadius(solidR, solidR),
+            style = Stroke(width = solidStrokePx),
+        )
+    }
+    if (dashP > 0.005f) {
+        val strokePx = 1.35.dp.toPx()
+        val inset = strokePx / 2f
+        val left = inset
+        val top = inset
+        val right = size.width - inset
+        val bottom = size.height - inset
+        val maxR = minOf((right - left) / 2f, (bottom - top) / 2f).coerceAtLeast(0f)
+        val r = (cornerRadius.toPx() - inset).coerceIn(0f, maxR)
+        val cx = size.width / 2f
+
+        paths.leftHalf.reset()
+        paths.leftHalf.moveTo(cx, top)
+        paths.leftHalf.lineTo(left + r, top)
+        paths.leftHalf.arcTo(
+            rect = Rect(left, top, left + 2f * r, top + 2f * r),
+            startAngleDegrees = 270f,
+            sweepAngleDegrees = -90f,
+            forceMoveTo = false,
+        )
+        paths.leftHalf.lineTo(left, bottom - r)
+        paths.leftHalf.arcTo(
+            rect = Rect(left, bottom - 2f * r, left + 2f * r, bottom),
+            startAngleDegrees = 180f,
+            sweepAngleDegrees = -90f,
+            forceMoveTo = false,
+        )
+        paths.leftHalf.lineTo(cx, bottom)
+
+        paths.rightHalf.reset()
+        paths.rightHalf.moveTo(cx, top)
+        paths.rightHalf.lineTo(right - r, top)
+        paths.rightHalf.arcTo(
+            rect = Rect(right - 2f * r, top, right, top + 2f * r),
+            startAngleDegrees = 270f,
+            sweepAngleDegrees = 90f,
+            forceMoveTo = false,
+        )
+        paths.rightHalf.lineTo(right, bottom - r)
+        paths.rightHalf.arcTo(
+            rect = Rect(right - 2f * r, bottom - 2f * r, right, bottom),
+            startAngleDegrees = 0f,
+            sweepAngleDegrees = 90f,
+            forceMoveTo = false,
+        )
+        paths.rightHalf.lineTo(cx, bottom)
+
+        paths.measure.setPath(paths.leftHalf, false)
+        val leftLen = paths.measure.length
+        paths.leftTrimmed.reset()
+        paths.measure.getSegment(0f, leftLen * dashP, paths.leftTrimmed, true)
+
+        paths.measure.setPath(paths.rightHalf, false)
+        val rightLen = paths.measure.length
+        paths.rightTrimmed.reset()
+        paths.measure.getSegment(0f, rightLen * dashP, paths.rightTrimmed, true)
+
+        val dashColor = if (isDark) Color(0xFF72716C) else Color(0xFF969590)
+        val targetPeriodPx = 11.6.dp.toPx()
+        val halfLen = leftLen.coerceAtLeast(1f)
+        val halfCycles = (halfLen / targetPeriodPx).roundToInt().coerceAtLeast(6)
+        val period = halfLen / halfCycles.toFloat()
+        // Compensate StrokeCap.Round (+0.5 * strokePx per cap) so visual dash == visual gap == 0.5 * period
+        // and start halfway into dashOff so top-center & bottom-center seams each sum 0.5 + 0.5 = 1.0 full gap.
+        val dashOn = (period * 0.5f - strokePx).coerceAtLeast(period * 0.24f)
+        val dashOff = period - dashOn
+        val dashStroke = Stroke(
+            width = strokePx,
+            cap = StrokeCap.Round,
+            pathEffect = PathEffect.dashPathEffect(
+                intervals = floatArrayOf(dashOn, dashOff),
+                phase = dashOn + dashOff * 0.5f,
+            ),
+        )
+        drawPath(path = paths.leftTrimmed, color = dashColor, style = dashStroke)
+        drawPath(path = paths.rightTrimmed, color = dashColor, style = dashStroke)
+    }
+}
+
+private class ComposerSnowdriftState {
     // Interactive swipe-to-brush-off snowdrift profile (48 columns):
     // Full-width undulating 3-mound bank (~18dp left / ~22dp mid / ~26dp right peeking ABOVE rim)
     val snowSamples = 48
-    val snowTarget = remember {
-        FloatArray(snowSamples) { i ->
-            val t = i.toFloat() / (snowSamples - 1)
-            val shoulderFade = sin(t * PI.toFloat()).coerceAtLeast(0f).pow(0.42f)
-            val baseDrift = 0.38f
-            val leftMound = 0.34f * exp(-((t - 0.19f) * (t - 0.19f)) / 0.022f)
-            val midMound = 0.46f * exp(-((t - 0.50f) * (t - 0.50f)) / 0.030f)
-            val rightPeak = 0.62f * exp(-((t - 0.80f) * (t - 0.80f)) / 0.026f)
-            ((baseDrift + leftMound + midMound + rightPeak).coerceIn(0f, 1f)) * shoulderFade
-        }
+    val snowTarget = FloatArray(snowSamples) { i ->
+        val t = i.toFloat() / (snowSamples - 1)
+        val shoulderFade = sin(t * PI.toFloat()).coerceAtLeast(0f).pow(0.42f)
+        val baseDrift = 0.38f
+        val leftMound = 0.34f * exp(-((t - 0.19f) * (t - 0.19f)) / 0.022f)
+        val midMound = 0.46f * exp(-((t - 0.50f) * (t - 0.50f)) / 0.030f)
+        val rightPeak = 0.62f * exp(-((t - 0.80f) * (t - 0.80f)) / 0.026f)
+        ((baseDrift + leftMound + midMound + rightPeak).coerceIn(0f, 1f)) * shoulderFade
     }
-    val snowHeights = remember { FloatArray(snowSamples) { 0f } }
-    val snowCooldown = remember { FloatArray(snowSamples) { 0f } }
-    val snowPuffs = remember { Array(44) { SnowPuffParticle() } }
-    val brushRng = remember { Random(99L) }
-    val stippleCoords = remember {
+    val snowHeights = FloatArray(snowSamples) { 0f }
+    val snowCooldown = FloatArray(snowSamples) { 0f }
+    val snowPuffs = Array(44) { SnowPuffParticle() }
+    val brushRng = Random(99L)
+    val stippleCoords: List<Triple<Float, Float, Float>> = run {
         val rng = Random(20261225L)
         List(72) { Triple(rng.nextFloat(), rng.nextFloat(), 0.7f + rng.nextFloat() * 1.1f) }
     }
-    var snowTick by remember { mutableIntStateOf(0) }
-    var prevBrushNormX by remember { mutableFloatStateOf(Float.NaN) }
-    var capsuleLeftInRoot by remember { mutableFloatStateOf(0f) }
-    var capsuleTopInRoot by remember { mutableFloatStateOf(0f) }
-    var capsuleWidthPx by remember { mutableFloatStateOf(0f) }
-    var capsuleHeightPx by remember { mutableFloatStateOf(0f) }
-    val currentSnowfallState by rememberUpdatedState(snowfallState)
-    val currentSnowTiltX by rememberUpdatedState(snowTiltX)
+    var snowTick by mutableIntStateOf(0)
+    var prevBrushNormX by mutableFloatStateOf(Float.NaN)
+    var capsuleLeftInRoot by mutableFloatStateOf(0f)
+    var capsuleTopInRoot by mutableFloatStateOf(0f)
+    var capsuleWidthPx by mutableFloatStateOf(0f)
+    var capsuleHeightPx by mutableFloatStateOf(0f)
+    private var passiveRedrawAccumSec = 0f
+    private var pendingPassiveChange = false
+
+    fun reset() {
+        snowHeights.fill(0f)
+        snowCooldown.fill(0f)
+        prevBrushNormX = Float.NaN
+        for (p in snowPuffs) p.life = 0f
+        passiveRedrawAccumSec = 0f
+        pendingPassiveChange = false
+        snowTick++
+    }
 
     fun brushSnowAt(
         normX: Float,
@@ -432,839 +651,889 @@ fun ComposerBar(
         return brushed
     }
 
-    val snowCapAlpha by animateFloatAsState(
-        targetValue = if (snowfallEnabled && !isDictating) 1f else 0f,
-        animationSpec = tween(if (snowfallEnabled && !isDictating) 500 else 250, easing = OpuixMotion.EaseOut),
-        label = "snowdriftAlpha",
-    )
+    fun stepFrame(
+        dt: Float,
+        densityPx: Float,
+        sf: SnowfallState?,
+        isDictating: Boolean,
+        snowTiltX: Float,
+    ) {
+        var changed = false
+        var touchOrPuffActive = false
+
+        if (sf != null && sf.touchActive && !isDictating && capsuleWidthPx > 0f) {
+            val tx = sf.touchPosInRoot.x
+            val ty = sf.touchPosInRoot.y
+            val inY = ty in (capsuleTopInRoot - 34f * densityPx)..(capsuleTopInRoot + 28f * densityPx)
+            val inX = tx in (capsuleLeftInRoot - 12f * densityPx)..(capsuleLeftInRoot + capsuleWidthPx + 12f * densityPx)
+            if (inY && inX) {
+                val padX = 12f * densityPx
+                val usableW = (capsuleWidthPx - padX * 2f).coerceAtLeast(1f)
+                val normX = ((tx - capsuleLeftInRoot - padX) / usableW).coerceIn(0f, 1f)
+                val crestFloor = 46f * densityPx - 18f * densityPx
+                if (prevBrushNormX.isNaN() || abs(normX - prevBrushNormX) > 0.001f) {
+                    if (brushSnowAt(normX, sf.touchVel.x, densityPx, usableW, padX, crestFloor)) {
+                        changed = true
+                        touchOrPuffActive = true
+                    }
+                }
+            } else {
+                prevBrushNormX = Float.NaN
+            }
+        } else if (sf != null) {
+            prevBrushNormX = Float.NaN
+        }
+
+        for (i in 0 until snowSamples) {
+            if (snowCooldown[i] > 0f) {
+                snowCooldown[i] = (snowCooldown[i] - dt).coerceAtLeast(0f)
+                continue
+            }
+            val t = i.toFloat() / (snowSamples - 1)
+            val tiltBias = (1f + snowTiltX * (t - 0.5f) * 0.45f).coerceIn(0.45f, 1.35f)
+            val target = (snowTarget[i] * tiltBias).coerceIn(0f, 1f)
+            if (snowHeights[i] < target - 0.001f) {
+                val colRate = dt * (0.032f + 0.008f * t)
+                val step = (target - snowHeights[i]).coerceAtMost(colRate)
+                snowHeights[i] = (snowHeights[i] + step).coerceIn(0f, 1f)
+                changed = true
+            }
+        }
+        for (p in snowPuffs) {
+            if (p.life > 0f) {
+                p.x += p.vx * dt
+                p.y += p.vy * dt
+                p.vy += 260f * densityPx * dt
+                p.life = (p.life - dt * 1.5f).coerceAtLeast(0f)
+                changed = true
+                touchOrPuffActive = true
+            }
+        }
+        if (changed) {
+            if (touchOrPuffActive) {
+                passiveRedrawAccumSec = 0f
+                pendingPassiveChange = false
+                snowTick++
+            } else {
+                pendingPassiveChange = true
+                passiveRedrawAccumSec += dt
+                if (passiveRedrawAccumSec >= 0.066f) {
+                    passiveRedrawAccumSec = 0f
+                    pendingPassiveChange = false
+                    snowTick++
+                }
+            }
+        } else if (pendingPassiveChange) {
+            passiveRedrawAccumSec = 0f
+            pendingPassiveChange = false
+            snowTick++
+        }
+    }
+}
+
+@Composable
+private fun rememberComposerSnowdriftState(
+    snowfallEnabled: Boolean,
+    isDictating: Boolean,
+    snowfallState: SnowfallState?,
+    snowTiltX: Float,
+    densityPx: Float,
+): ComposerSnowdriftState {
+    val state = remember { ComposerSnowdriftState() }
+    val currentSnowfallState by rememberUpdatedState(snowfallState)
+    val currentSnowTiltX by rememberUpdatedState(snowTiltX)
+    val currentIsDictating by rememberUpdatedState(isDictating)
 
     LaunchedEffect(snowfallEnabled) {
         if (!snowfallEnabled) return@LaunchedEffect
         // Reset to 0.0f on every OFF -> ON transition (zero instant snowbank) and accumulate
         // organically across ~25-30s (+0.035f/s avg, slightly faster toward the right peak).
-        snowHeights.fill(0f)
-        snowCooldown.fill(0f)
-        prevBrushNormX = Float.NaN
-        for (p in snowPuffs) p.life = 0f
-        snowTick++
+        state.reset()
         var lastNanos = 0L
-        var passiveRedrawAccumSec = 0f
-        var pendingPassiveChange = false
         while (true) {
             withFrameNanos { now ->
                 if (lastNanos != 0L) {
                     val dt = ((now - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                    var changed = false
-                    var touchOrPuffActive = false
-
-                    val sf = currentSnowfallState
-                    if (sf != null && sf.touchActive && !currentIsDictating && capsuleWidthPx > 0f) {
-                        val tx = sf.touchPosInRoot.x
-                        val ty = sf.touchPosInRoot.y
-                        val inY = ty in (capsuleTopInRoot - 34f * densityPx)..(capsuleTopInRoot + 28f * densityPx)
-                        val inX = tx in (capsuleLeftInRoot - 12f * densityPx)..(capsuleLeftInRoot + capsuleWidthPx + 12f * densityPx)
-                        if (inY && inX) {
-                            val padX = 12f * densityPx
-                            val usableW = (capsuleWidthPx - padX * 2f).coerceAtLeast(1f)
-                            val normX = ((tx - capsuleLeftInRoot - padX) / usableW).coerceIn(0f, 1f)
-                            val crestFloor = 46f * densityPx - 18f * densityPx
-                            if (prevBrushNormX.isNaN() || abs(normX - prevBrushNormX) > 0.001f) {
-                                if (brushSnowAt(normX, sf.touchVel.x, densityPx, usableW, padX, crestFloor)) {
-                                    changed = true
-                                    touchOrPuffActive = true
-                                }
-                            }
-                        } else {
-                            prevBrushNormX = Float.NaN
-                        }
-                    } else if (sf != null) {
-                        prevBrushNormX = Float.NaN
-                    }
-
-                    for (i in 0 until snowSamples) {
-                        if (snowCooldown[i] > 0f) {
-                            snowCooldown[i] = (snowCooldown[i] - dt).coerceAtLeast(0f)
-                            continue
-                        }
-                        val t = i.toFloat() / (snowSamples - 1)
-                        val tiltBias = (1f + currentSnowTiltX * (t - 0.5f) * 0.45f).coerceIn(0.45f, 1.35f)
-                        val target = (snowTarget[i] * tiltBias).coerceIn(0f, 1f)
-                        if (snowHeights[i] < target - 0.001f) {
-                            val colRate = dt * (0.032f + 0.008f * t)
-                            val step = (target - snowHeights[i]).coerceAtMost(colRate)
-                            snowHeights[i] = (snowHeights[i] + step).coerceIn(0f, 1f)
-                            changed = true
-                        }
-                    }
-                    for (p in snowPuffs) {
-                        if (p.life > 0f) {
-                            p.x += p.vx * dt
-                            p.y += p.vy * dt
-                            p.vy += 260f * densityPx * dt
-                            p.life = (p.life - dt * 1.5f).coerceAtLeast(0f)
-                            changed = true
-                            touchOrPuffActive = true
-                        }
-                    }
-                    if (changed) {
-                        if (touchOrPuffActive) {
-                            passiveRedrawAccumSec = 0f
-                            pendingPassiveChange = false
-                            snowTick++
-                        } else {
-                            pendingPassiveChange = true
-                            passiveRedrawAccumSec += dt
-                            if (passiveRedrawAccumSec >= 0.066f) {
-                                passiveRedrawAccumSec = 0f
-                                pendingPassiveChange = false
-                                snowTick++
-                            }
-                        }
-                    } else if (pendingPassiveChange) {
-                        passiveRedrawAccumSec = 0f
-                        pendingPassiveChange = false
-                        snowTick++
-                    }
+                    state.stepFrame(
+                        dt = dt,
+                        densityPx = densityPx,
+                        sf = currentSnowfallState,
+                        isDictating = currentIsDictating,
+                        snowTiltX = currentSnowTiltX,
+                    )
                 }
                 lastNanos = now
             }
         }
     }
+    return state
+}
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .then(
-                if (snowfallEnabled && snowfallState == null && !isDictating) {
-                    // Local PointerEventPass.Initial fallback when no shared SnowfallState is passed.
-                    Modifier.pointerInput(snowfallEnabled, densityPx) {
-                        var prevLocalX = Float.NaN
-                        var prevLocalTime = 0L
-                        awaitPointerEventScope {
-                            while (true) {
-                                val ev = awaitPointerEvent(PointerEventPass.Initial)
-                                val drag = ev.changes.firstOrNull { it.pressed }
-                                if (drag != null && size.width > 0) {
-                                    val rimTopPx = -34f * densityPx
-                                    val rimBottomPx = 34f * densityPx
-                                    if (drag.position.y in rimTopPx..rimBottomPx) {
-                                        val padX = 12f * densityPx
-                                        val effectiveW = if (capsuleWidthPx > 0f) capsuleWidthPx else size.width.toFloat()
-                                        val chromeInset = ((size.width.toFloat() - effectiveW) * 0.5f).coerceAtLeast(0f)
-                                        val usableW = (effectiveW - padX * 2f).coerceAtLeast(1f)
-                                        val normX = ((drag.position.x - chromeInset - padX) / usableW).coerceIn(0f, 1f)
-                                        val vxPx = if (!prevLocalX.isNaN()) {
-                                            val dtSec = ((drag.uptimeMillis - prevLocalTime).coerceAtLeast(6L)) / 1000f
-                                            ((drag.position.x - prevLocalX) / dtSec).coerceIn(-3400f, 3400f)
-                                        } else {
-                                            0f
-                                        }
-                                        prevLocalX = drag.position.x
-                                        prevLocalTime = drag.uptimeMillis
-                                        val crestFloor = 46f * densityPx - 18f * densityPx
-                                        if (brushSnowAt(normX, vxPx, densityPx, usableW, padX, crestFloor)) {
-                                            snowTick++
-                                        }
-                                    } else {
-                                        prevBrushNormX = Float.NaN
-                                        prevLocalX = Float.NaN
-                                    }
-                                } else {
-                                    prevBrushNormX = Float.NaN
-                                    prevLocalX = Float.NaN
-                                }
-                            }
+private fun Modifier.composerLocalSnowBrush(
+    snowState: ComposerSnowdriftState,
+    enabled: Boolean,
+    densityPx: Float,
+): Modifier = if (enabled) {
+    // Local PointerEventPass.Initial fallback when no shared SnowfallState is passed.
+    pointerInput(enabled, densityPx) {
+        var prevLocalX = Float.NaN
+        var prevLocalTime = 0L
+        awaitPointerEventScope {
+            while (true) {
+                val ev = awaitPointerEvent(PointerEventPass.Initial)
+                val drag = ev.changes.firstOrNull { it.pressed }
+                if (drag != null && size.width > 0) {
+                    val rimTopPx = -34f * densityPx
+                    val rimBottomPx = 34f * densityPx
+                    if (drag.position.y in rimTopPx..rimBottomPx) {
+                        val padX = 12f * densityPx
+                        val effectiveW = if (snowState.capsuleWidthPx > 0f) snowState.capsuleWidthPx else size.width.toFloat()
+                        val chromeInset = ((size.width.toFloat() - effectiveW) * 0.5f).coerceAtLeast(0f)
+                        val usableW = (effectiveW - padX * 2f).coerceAtLeast(1f)
+                        val normX = ((drag.position.x - chromeInset - padX) / usableW).coerceIn(0f, 1f)
+                        val vxPx = if (!prevLocalX.isNaN()) {
+                            val dtSec = ((drag.uptimeMillis - prevLocalTime).coerceAtLeast(6L)) / 1000f
+                            ((drag.position.x - prevLocalX) / dtSec).coerceIn(-3400f, 3400f)
+                        } else {
+                            0f
                         }
+                        prevLocalX = drag.position.x
+                        prevLocalTime = drag.uptimeMillis
+                        val crestFloor = 46f * densityPx - 18f * densityPx
+                        if (snowState.brushSnowAt(normX, vxPx, densityPx, usableW, padX, crestFloor)) {
+                            snowState.snowTick++
+                        }
+                    } else {
+                        snowState.prevBrushNormX = Float.NaN
+                        prevLocalX = Float.NaN
                     }
                 } else {
-                    Modifier
-                },
-            )
-            .padding(
-                start = OpuixTheme.spacing.chromeHorizontal,
-                end = OpuixTheme.spacing.chromeHorizontal,
-                top = 6.dp,
-                bottom = 14.dp,
-            ),
-    ) {
-        // Zero-shift unclipped snowdrift cap drawn BEHIND Composer capsule Z-order (pure Canvas)
-        if (snowCapAlpha > 0.01f) {
-            val snowPath = remember { Path() }
-            val capsuleMaskPath = remember { Path() }
-            val snowLight = if (colors.isDark) Color(0xFF3A4B60) else Color(0xFFECF4FD)
-            val snowShadow = if (colors.isDark) Color(0xFF253040) else Color(0xFFCFE0F6)
-            val stippleColor = if (colors.isDark) Color(0x48E0EEFF) else Color(0x75FFFFFF)
-            val puffColor = if (colors.isDark) Color(0xFFEAF2FC) else Color(0xFFC8DCF4)
-
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(46.dp)
-                    .align(Alignment.TopCenter)
-                    .offset(y = (-26).dp)
-                    .graphicsLayer {
-                        clip = false
-                        alpha = snowCapAlpha
-                    },
-            ) {
-                @Suppress("UNUSED_EXPRESSION")
-                snowTick
-                var maxSnow = 0f
-                for (i in 0 until snowSamples) {
-                    if (snowHeights[i] > maxSnow) maxSnow = snowHeights[i]
+                    snowState.prevBrushNormX = Float.NaN
+                    prevLocalX = Float.NaN
                 }
-                val hasPuffs = snowPuffs.any { it.life > 0f }
-                if (maxSnow <= 0.002f && !hasPuffs) return@Canvas
+            }
+        }
+    }
+} else {
+    this
+}
 
-                val w = size.width
-                val h = size.height
-                val padX = 12.dp.toPx()
-                val usableW = (w - padX * 2f).coerceAtLeast(1f)
-                val maxPeakPx = 24.dp.toPx()
-                val crestFloor = h - 18.dp.toPx() // sits flush along capsule top rim
-                val baseLine = h + 6.dp.toPx()
+@Composable
+private fun ComposerSnowdriftCanvas(
+    snowState: ComposerSnowdriftState,
+    snowCapAlpha: Float,
+    cornerRadius: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val colors = OpuixTheme.colors
+    val snowPath = remember { Path() }
+    val capsuleMaskPath = remember { Path() }
+    val snowLight = if (colors.isDark) Color(0xFF3A4B60) else Color(0xFFECF4FD)
+    val snowShadow = if (colors.isDark) Color(0xFF253040) else Color(0xFFCFE0F6)
+    val stippleColor = if (colors.isDark) Color(0x48E0EEFF) else Color(0x75FFFFFF)
+    val puffColor = if (colors.isDark) Color(0xFFEAF2FC) else Color(0xFFC8DCF4)
 
-                // Cut out the semi-translucent composer capsule interior so zero snow bleeds behind it
-                val capTop = 26.dp.toPx() + 0.5f
-                val capH = (if (capsuleHeightPx > 0f) capsuleHeightPx else 56.dp.toPx()) + 40f
-                val capR = cornerRadius.toPx().coerceAtMost(minOf(w, capH) * 0.5f)
-                capsuleMaskPath.reset()
-                capsuleMaskPath.addRoundRect(
-                    RoundRect(
-                        rect = Rect(0f, capTop, w, capTop + capH),
-                        cornerRadius = CornerRadius(capR, capR),
+    Canvas(
+        modifier = modifier.graphicsLayer {
+            clip = false
+            alpha = snowCapAlpha
+        },
+    ) {
+        @Suppress("UNUSED_EXPRESSION")
+        snowState.snowTick
+        val snowSamples = snowState.snowSamples
+        val snowHeights = snowState.snowHeights
+        val snowPuffs = snowState.snowPuffs
+        var maxSnow = 0f
+        for (i in 0 until snowSamples) {
+            if (snowHeights[i] > maxSnow) maxSnow = snowHeights[i]
+        }
+        val hasPuffs = snowPuffs.any { it.life > 0f }
+        if (maxSnow <= 0.002f && !hasPuffs) return@Canvas
+
+        val w = size.width
+        val h = size.height
+        val padX = 12.dp.toPx()
+        val usableW = (w - padX * 2f).coerceAtLeast(1f)
+        val maxPeakPx = 24.dp.toPx()
+        val crestFloor = h - 18.dp.toPx() // sits flush along capsule top rim
+        val baseLine = h + 6.dp.toPx()
+
+        // Cut out the semi-translucent composer capsule interior so zero snow bleeds behind it
+        val capTop = 26.dp.toPx() + 0.5f
+        val capH = (if (snowState.capsuleHeightPx > 0f) snowState.capsuleHeightPx else 56.dp.toPx()) + 40f
+        val capR = cornerRadius.toPx().coerceAtMost(minOf(w, capH) * 0.5f)
+        capsuleMaskPath.reset()
+        capsuleMaskPath.addRoundRect(
+            RoundRect(
+                rect = Rect(0f, capTop, w, capTop + capH),
+                cornerRadius = CornerRadius(capR, capR),
+            ),
+        )
+
+        if (maxSnow > 0.002f) {
+            snowPath.reset()
+            snowPath.moveTo(padX, baseLine)
+            var prevX = padX
+            var prevY = crestFloor - snowHeights[0] * maxPeakPx
+            snowPath.lineTo(prevX, prevY)
+            for (i in 1 until snowSamples) {
+                val x = padX + (i.toFloat() / (snowSamples - 1)) * usableW
+                val y = crestFloor - snowHeights[i] * maxPeakPx
+                val midX = (prevX + x) * 0.5f
+                val midY = (prevY + y) * 0.5f
+                snowPath.quadraticTo(prevX, prevY, midX, midY)
+                prevX = x
+                prevY = y
+            }
+            snowPath.lineTo(padX + usableW, prevY)
+            snowPath.lineTo(padX + usableW, baseLine)
+            snowPath.close()
+
+            clipPath(path = capsuleMaskPath, clipOp = ClipOp.Difference) {
+                drawPath(
+                    path = snowPath,
+                    brush = Brush.verticalGradient(
+                        0f to snowLight,
+                        0.62f to snowLight,
+                        1f to snowShadow,
                     ),
                 )
-
-                if (maxSnow > 0.002f) {
-                    snowPath.reset()
-                    snowPath.moveTo(padX, baseLine)
-                    var prevX = padX
-                    var prevY = crestFloor - snowHeights[0] * maxPeakPx
-                    snowPath.lineTo(prevX, prevY)
-                    for (i in 1 until snowSamples) {
-                        val x = padX + (i.toFloat() / (snowSamples - 1)) * usableW
-                        val y = crestFloor - snowHeights[i] * maxPeakPx
-                        val midX = (prevX + x) * 0.5f
-                        val midY = (prevY + y) * 0.5f
-                        snowPath.quadraticTo(prevX, prevY, midX, midY)
-                        prevX = x
-                        prevY = y
-                    }
-                    snowPath.lineTo(padX + usableW, prevY)
-                    snowPath.lineTo(padX + usableW, baseLine)
-                    snowPath.close()
-
-                    clipPath(path = capsuleMaskPath, clipOp = ClipOp.Difference) {
-                        drawPath(
-                            path = snowPath,
-                            brush = Brush.verticalGradient(
-                                0f to snowLight,
-                                0.62f to snowLight,
-                                1f to snowShadow,
-                            ),
-                        )
-                        // Fine powder stipple texture across mounds
-                        for ((sx, sy, r) in stippleCoords) {
-                            val idx = (sx * (snowSamples - 1)).toInt().coerceIn(0, snowSamples - 1)
-                            val moundTop = crestFloor - snowHeights[idx] * maxPeakPx
-                            val px = padX + sx * usableW
-                            val py = moundTop + sy * (crestFloor + 4.dp.toPx() - moundTop).coerceAtLeast(0f)
-                            if (snowHeights[idx] > 0.08f) {
-                                drawCircle(
-                                    color = stippleColor,
-                                    radius = r * this.density,
-                                    center = Offset(px, py),
-                                )
-                            }
-                        }
-                    }
-                }
-                // Brushed puff particles
-                for (p in snowPuffs) {
-                    if (p.life > 0f) {
+                // Fine powder stipple texture across mounds
+                for ((sx, sy, r) in snowState.stippleCoords) {
+                    val idx = (sx * (snowSamples - 1)).toInt().coerceIn(0, snowSamples - 1)
+                    val moundTop = crestFloor - snowHeights[idx] * maxPeakPx
+                    val px = padX + sx * usableW
+                    val py = moundTop + sy * (crestFloor + 4.dp.toPx() - moundTop).coerceAtLeast(0f)
+                    if (snowHeights[idx] > 0.08f) {
                         drawCircle(
-                            color = puffColor.copy(alpha = p.life * 0.85f),
-                            radius = p.radius * (0.6f + p.life * 0.4f),
-                            center = Offset(p.x, p.y),
+                            color = stippleColor,
+                            radius = r * this.density,
+                            center = Offset(px, py),
                         )
                     }
                 }
             }
         }
+        // Brushed puff particles
+        for (p in snowPuffs) {
+            if (p.life > 0f) {
+                drawCircle(
+                    color = puffColor.copy(alpha = p.life * 0.85f),
+                    radius = p.radius * (0.6f + p.life * 0.4f),
+                    center = Offset(p.x, p.y),
+                )
+            }
+        }
+    }
+}
 
-        // Composer capsule (sits IN FRONT of snowdrift cap base)
-        val transcribingBg = if (colors.isDark) Color(0xFF2A2A29) else Color(0xFFF5F5F3)
-        val nonDictatingAlpha = (1f - dictationFraction).coerceIn(0f, 1f)
-        val fieldAlpha = (1f - dictationFraction + expandFraction * dictationFraction).coerceIn(0f, 1f)
+@Composable
+private fun ComposerStatusBanners(
+    isEditingMessage: Boolean,
+    editingBannerLabel: String?,
+    onCancelEdit: (() -> Unit)?,
+    isTranscribing: Boolean,
+    transcribingTitle: String,
+    transcribingSubtitle: String,
+) {
+    val colors = OpuixTheme.colors
+    val transcribingBg = if (colors.isDark) Color(0xFF2A2A29) else Color(0xFFF5F5F3)
 
-        Box(
+    AnimatedVisibility(
+        visible = isEditingMessage,
+        enter = expandVertically(
+            animationSpec = tween(200, easing = OpuixMotion.EaseEmphasizedDecelerate),
+        ) + fadeIn(tween(160, easing = OpuixMotion.EaseOut)),
+        exit = shrinkVertically(
+            animationSpec = tween(170, easing = OpuixMotion.EaseExit),
+        ) + fadeOut(tween(130, easing = OpuixMotion.EaseExit)),
+    ) {
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = if (isDictating) 56.dp else 54.dp)
-                .onGloballyPositioned { coords ->
-                    val p = coords.positionInRoot()
-                    capsuleLeftInRoot = p.x
-                    capsuleTopInRoot = p.y
-                    capsuleWidthPx = coords.size.width.toFloat()
-                    capsuleHeightPx = coords.size.height.toFloat()
-                }
-                .graphicsLayer {
-                    val dashP = incognitoBorderProgress.value.coerceIn(0f, 1f)
-                    val settleScale = 1f - 0.008f * sin(dashP * PI).toFloat()
-                    scaleX = settleScale
-                    scaleY = settleScale
-                }
-                .shadow(
-                    elevation = shadowElevation,
-                    shape = capsuleShape,
-                    ambientColor = colors.shadow,
-                    spotColor = colors.shadow,
-                )
-                .clip(capsuleShape)
-                .background(composerFill, capsuleShape)
-                .drawWithContent {
-                    drawContent()
-                    val dashP = incognitoBorderProgress.value.coerceIn(0f, 1f)
-                    if (dashP < 0.995f) {
-                        val solidStrokePx = 1.dp.toPx()
-                        val solidInset = solidStrokePx / 2f
-                        val solidR = (cornerRadius.toPx() - solidInset).coerceAtLeast(0f)
-                        drawRoundRect(
-                            color = borderColor.copy(alpha = borderColor.alpha * (1f - dashP)),
-                            topLeft = Offset(solidInset, solidInset),
-                            size = Size(size.width - solidStrokePx, size.height - solidStrokePx),
-                            cornerRadius = CornerRadius(solidR, solidR),
-                            style = Stroke(width = solidStrokePx),
-                        )
-                    }
-                    if (dashP > 0.005f) {
-                        val strokePx = 1.35.dp.toPx()
-                        val inset = strokePx / 2f
-                        val left = inset
-                        val top = inset
-                        val right = size.width - inset
-                        val bottom = size.height - inset
-                        val maxR = minOf((right - left) / 2f, (bottom - top) / 2f).coerceAtLeast(0f)
-                        val r = (cornerRadius.toPx() - inset).coerceIn(0f, maxR)
-                        val cx = size.width / 2f
-
-                        leftHalfBorderPath.reset()
-                        leftHalfBorderPath.moveTo(cx, top)
-                        leftHalfBorderPath.lineTo(left + r, top)
-                        leftHalfBorderPath.arcTo(
-                            rect = Rect(left, top, left + 2f * r, top + 2f * r),
-                            startAngleDegrees = 270f,
-                            sweepAngleDegrees = -90f,
-                            forceMoveTo = false,
-                        )
-                        leftHalfBorderPath.lineTo(left, bottom - r)
-                        leftHalfBorderPath.arcTo(
-                            rect = Rect(left, bottom - 2f * r, left + 2f * r, bottom),
-                            startAngleDegrees = 180f,
-                            sweepAngleDegrees = -90f,
-                            forceMoveTo = false,
-                        )
-                        leftHalfBorderPath.lineTo(cx, bottom)
-
-                        rightHalfBorderPath.reset()
-                        rightHalfBorderPath.moveTo(cx, top)
-                        rightHalfBorderPath.lineTo(right - r, top)
-                        rightHalfBorderPath.arcTo(
-                            rect = Rect(right - 2f * r, top, right, top + 2f * r),
-                            startAngleDegrees = 270f,
-                            sweepAngleDegrees = 90f,
-                            forceMoveTo = false,
-                        )
-                        rightHalfBorderPath.lineTo(right, bottom - r)
-                        rightHalfBorderPath.arcTo(
-                            rect = Rect(right - 2f * r, bottom - 2f * r, right, bottom),
-                            startAngleDegrees = 0f,
-                            sweepAngleDegrees = 90f,
-                            forceMoveTo = false,
-                        )
-                        rightHalfBorderPath.lineTo(cx, bottom)
-
-                        borderPathMeasure.setPath(leftHalfBorderPath, false)
-                        val leftLen = borderPathMeasure.length
-                        leftTrimmedBorderPath.reset()
-                        borderPathMeasure.getSegment(0f, leftLen * dashP, leftTrimmedBorderPath, true)
-
-                        borderPathMeasure.setPath(rightHalfBorderPath, false)
-                        val rightLen = borderPathMeasure.length
-                        rightTrimmedBorderPath.reset()
-                        borderPathMeasure.getSegment(0f, rightLen * dashP, rightTrimmedBorderPath, true)
-
-                        val dashColor = if (colors.isDark) Color(0xFF72716C) else Color(0xFF969590)
-                        val targetPeriodPx = 11.6.dp.toPx()
-                        val halfLen = leftLen.coerceAtLeast(1f)
-                        val halfCycles = (halfLen / targetPeriodPx).roundToInt().coerceAtLeast(6)
-                        val period = halfLen / halfCycles.toFloat()
-                        // Compensate StrokeCap.Round (+0.5 * strokePx per cap) so visual dash == visual gap == 0.5 * period
-                        // and start halfway into dashOff so top-center & bottom-center seams each sum 0.5 + 0.5 = 1.0 full gap.
-                        val dashOn = (period * 0.5f - strokePx).coerceAtLeast(period * 0.24f)
-                        val dashOff = period - dashOn
-                        val dashStroke = Stroke(
-                            width = strokePx,
-                            cap = StrokeCap.Round,
-                            pathEffect = PathEffect.dashPathEffect(
-                                intervals = floatArrayOf(dashOn, dashOff),
-                                phase = dashOn + dashOff * 0.5f,
-                            ),
-                        )
-                        drawPath(path = leftTrimmedBorderPath, color = dashColor, style = dashStroke)
-                        drawPath(path = rightTrimmedBorderPath, color = dashColor, style = dashStroke)
-                    }
-                }
-                .padding(horizontal = 8.dp, vertical = 7.dp),
-            contentAlignment = Alignment.CenterStart,
+                .padding(bottom = 8.dp)
+                .heightIn(min = 40.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(transcribingBg, RoundedCornerShape(14.dp))
+                .padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                AnimatedVisibility(
-                    visible = isEditingMessage,
-                    enter = expandVertically(
-                        animationSpec = tween(200, easing = OpuixMotion.EaseEmphasizedDecelerate),
-                    ) + fadeIn(tween(160, easing = OpuixMotion.EaseOut)),
-                    exit = shrinkVertically(
-                        animationSpec = tween(170, easing = OpuixMotion.EaseExit),
-                    ) + fadeOut(tween(130, easing = OpuixMotion.EaseExit)),
+            Icon(
+                imageVector = OpuixIcons.ComposeEdit,
+                contentDescription = null,
+                size = 15.dp,
+                tint = colors.textSecondary,
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = editingBannerLabel.orEmpty(),
+                style = OpuixTheme.typography.bodySmall.copy(
+                    fontSize = 13.5.sp,
+                    fontWeight = OpuixFontWeights.Medium,
+                ),
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (onCancelEdit != null) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(OpuixTheme.shapes.circle)
+                        .clickable(role = Role.Button, onClick = onCancelEdit),
+                    contentAlignment = Alignment.Center,
                 ) {
+                    Icon(
+                        imageVector = OpuixIcons.Close,
+                        contentDescription = "Cancel edit",
+                        size = 14.dp,
+                        tint = colors.textPrimary,
+                    )
+                }
+            }
+        }
+    }
+
+    AnimatedVisibility(
+        visible = isTranscribing,
+        enter = expandVertically(
+            animationSpec = tween(200, easing = OpuixMotion.EaseEmphasizedDecelerate),
+        ) + fadeIn(tween(180, easing = OpuixMotion.EaseOut)),
+        exit = shrinkVertically(
+            animationSpec = tween(180, easing = OpuixMotion.EaseExit),
+        ) + fadeOut(tween(140, easing = OpuixMotion.EaseExit)),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 8.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(transcribingBg, RoundedCornerShape(16.dp))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = transcribingTitle,
+                style = OpuixTheme.typography.bodyMedium.copy(
+                    fontSize = 14.sp,
+                    fontWeight = OpuixFontWeights.Medium,
+                ),
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (transcribingSubtitle.isNotBlank()) {
+                Text(
+                    text = transcribingSubtitle,
+                    style = OpuixTheme.typography.bodySmall.copy(
+                        fontSize = 12.5.sp,
+                    ),
+                    color = colors.textTertiary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ComposerMorphLayout(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    fieldInteraction: MutableInteractionSource,
+    expanded: Boolean,
+    expandFraction: Float,
+    isDictating: Boolean,
+    dictationFraction: Float,
+    dictationLevel: Float,
+    dictationSampleSeq: Int,
+    attachMenuExpanded: Boolean,
+    onAttachClick: (() -> Unit)?,
+    attachMenuContent: (@Composable () -> Unit)?,
+    onCancelDictation: (() -> Unit)?,
+    onFinishDictation: (() -> Unit)?,
+    onSendDictation: (() -> Unit)?,
+    onTextFieldOriginInRootChanged: ((Offset) -> Unit)?,
+    keyboardOptions: KeyboardOptions,
+    keyboardActions: KeyboardActions,
+    hasChips: Boolean,
+    modelLabel: String?,
+    effortLabel: String?,
+    onModelClick: (() -> Unit)?,
+    modelMenuContent: (@Composable () -> Unit)?,
+    thinkingEnabled: Boolean,
+    onThinkingToggle: (() -> Unit)?,
+    thinkingLabel: String,
+    showVoiceShortcut: Boolean,
+    onVoiceClick: (() -> Unit)?,
+    onMicClick: (() -> Unit)?,
+    showMic: Boolean,
+    isGenerating: Boolean,
+    primaryMode: ComposerPrimaryMode,
+    primaryEnabled: Boolean,
+    onPrimaryClick: () -> Unit,
+) {
+    val nonDictatingAlpha = (1f - dictationFraction).coerceIn(0f, 1f)
+    val fieldAlpha = (1f - dictationFraction + expandFraction * dictationFraction).coerceIn(0f, 1f)
+    val attachInteraction = remember { MutableInteractionSource() }
+    val attachPressed by attachInteraction.collectIsPressedAsState()
+    val attachScale by animateFloatAsState(
+        targetValue = if (attachPressed) OpuixMotion.PressScaleIcon else 1f,
+        animationSpec = OpuixMotion.springFastSpatial(OpuixMotion.FineVisibilityThreshold),
+    )
+    val attachRotation by animateFloatAsState(
+        targetValue = if (attachMenuExpanded || isDictating) 45f else 0f,
+        animationSpec = if (isDictating || dictationFraction > 0.01f) {
+            tween(180, easing = OpuixMotion.EaseOut)
+        } else {
+            OpuixMotion.springExpressiveFastSpatial()
+        },
+        label = "composerAttachRotation",
+    )
+
+    // Single persistent Layout keeping BasicTextField permanently mounted across
+    // 1-row <-> 2-row morph and dictation toggles so focus and IME NEVER drop.
+    Layout(
+        modifier = Modifier.fillMaxWidth(),
+        content = {
+            // [0] Leading `+` button (rotates smoothly 0° -> 45° into `×` when dictating)
+            Box {
+                ComposerAttachButton(
+                    attachMenuExpanded = attachMenuExpanded,
+                    isDictating = isDictating,
+                    dictationFraction = dictationFraction,
+                    expandFraction = expandFraction,
+                    attachScale = attachScale,
+                    attachRotation = attachRotation,
+                    attachInteraction = attachInteraction,
+                    onAttachClick = if (isDictating) onCancelDictation else onAttachClick,
+                    attachMenuContent = if (isDictating) null else attachMenuContent,
+                )
+            }
+
+            // [1] Persistent text field (NEVER unmounted!)
+            ComposerPersistentTextField(
+                value = value,
+                onValueChange = onValueChange,
+                placeholder = placeholder,
+                fieldInteraction = fieldInteraction,
+                fieldAlpha = fieldAlpha,
+                expanded = expanded,
+                keyboardOptions = keyboardOptions,
+                keyboardActions = keyboardActions,
+                onTextFieldOriginInRootChanged = onTextFieldOriginInRootChanged,
+            )
+
+            // [2] Merged borderless Model/Effort pill (no chevron) + optional Thinking toggle
+            ComposerChipsSlot(
+                expandFraction = expandFraction,
+                nonDictatingAlpha = nonDictatingAlpha,
+                hasChips = hasChips,
+                modelLabel = modelLabel,
+                effortLabel = effortLabel,
+                onModelClick = onModelClick,
+                modelMenuContent = modelMenuContent,
+                thinkingEnabled = thinkingEnabled,
+                onThinkingToggle = onThinkingToggle,
+                thinkingLabel = thinkingLabel,
+            )
+
+            // [3] Trailing controls (`VoiceShortcut` + `Mic` + `Voice/Send/Stop`)
+            ComposerTrailingControlsSlot(
+                nonDictatingAlpha = nonDictatingAlpha,
+                showVoiceShortcut = showVoiceShortcut,
+                onVoiceClick = onVoiceClick,
+                onMicClick = onMicClick,
+                showMic = showMic,
+                isGenerating = isGenerating,
+                expandFraction = expandFraction,
+                primaryMode = primaryMode,
+                primaryEnabled = primaryEnabled,
+                onPrimaryClick = onPrimaryClick,
+            )
+
+            // [4] In-place voice dictation bar (sits right of the rotating `+ -> ×` leading button)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { alpha = dictationFraction },
+            ) {
+                if (isDictating || dictationFraction > 0.01f) {
+                    ComposerDictationRow(
+                        isDictating = isDictating,
+                        dictationLevel = dictationLevel,
+                        dictationSampleSeq = dictationSampleSeq,
+                        onFinishDictation = onFinishDictation,
+                        onSendDictation = onSendDictation,
+                    )
+                }
+            }
+        },
+    ) { measurables, constraints ->
+        val maxW = constraints.maxWidth
+        val gapAttach = 10.dp.roundToPx()
+        val gapDict = 8.dp.roundToPx()
+        val gapTrail = 8.dp.roundToPx()
+        val gapChips = 5.dp.roundToPx()
+        val rowGap = 8.dp.roundToPx()
+        val fieldPadHExpanded = 8.dp.roundToPx()
+        val fieldTopPadExpanded = 2.dp.roundToPx()
+
+        val loose = Constraints(minWidth = 0, maxWidth = maxW, minHeight = 0, maxHeight = Constraints.Infinity)
+        val attachPlaceable = measurables[0].measure(loose)
+        val trailPlaceable = measurables[3].measure(loose)
+
+        val compactFieldMaxW = (maxW - attachPlaceable.width - gapAttach - trailPlaceable.width - gapTrail)
+            .coerceAtLeast(1)
+        val expandedFieldMaxW = (maxW - fieldPadHExpanded * 2).coerceAtLeast(1)
+        val fieldTargetW = (compactFieldMaxW + (expandedFieldMaxW - compactFieldMaxW) * expandFraction)
+            .roundToInt()
+            .coerceIn(1, maxW)
+
+        val fieldPlaceable = measurables[1].measure(
+            Constraints(minWidth = fieldTargetW, maxWidth = fieldTargetW, minHeight = 0, maxHeight = Constraints.Infinity),
+        )
+
+        val chipsMaxW = (maxW - attachPlaceable.width - gapChips - trailPlaceable.width - gapChips)
+            .coerceAtLeast(0)
+        val chipsPlaceable = measurables[2].measure(
+            Constraints(minWidth = 0, maxWidth = chipsMaxW, minHeight = 0, maxHeight = Constraints.Infinity),
+        )
+
+        val dictStartX = attachPlaceable.width + gapDict
+        val dictW = (maxW - dictStartX).coerceAtLeast(1)
+        val dictPlaceable = measurables[4].measure(
+            Constraints(minWidth = dictW, maxWidth = dictW, minHeight = 0, maxHeight = Constraints.Infinity),
+        )
+
+        val showDictLayer = isDictating || dictationFraction > 0.01f
+        val minDictCompactH = if (showDictLayer) max(dictPlaceable.height, 42.dp.roundToPx()) else 0
+        val compactRowH = max(
+            max(attachPlaceable.height, max(fieldPlaceable.height, trailPlaceable.height)),
+            minDictCompactH,
+        )
+        val bottomRowH = max(
+            max(attachPlaceable.height, max(chipsPlaceable.height, trailPlaceable.height)),
+            if (showDictLayer) dictPlaceable.height else 0,
+        )
+        val expandedH = fieldTopPadExpanded + fieldPlaceable.height + rowGap + bottomRowH
+
+        val totalH = (compactRowH + (expandedH - compactRowH) * expandFraction).roundToInt()
+
+        val compactFieldX = attachPlaceable.width + gapAttach
+        val fieldX = (compactFieldX + (fieldPadHExpanded - compactFieldX) * expandFraction).roundToInt()
+        val compactFieldY = (compactRowH - fieldPlaceable.height) / 2
+        val fieldY = (compactFieldY + (fieldTopPadExpanded - compactFieldY) * expandFraction).roundToInt()
+
+        val bottomRowStartY = expandedH - bottomRowH
+        val compactAttachY = (compactRowH - attachPlaceable.height) / 2
+        val expandedAttachY = bottomRowStartY + (bottomRowH - attachPlaceable.height) / 2
+        val attachY = (compactAttachY + (expandedAttachY - compactAttachY) * expandFraction).roundToInt()
+
+        val compactTrailY = (compactRowH - trailPlaceable.height) / 2
+        val expandedTrailY = bottomRowStartY + (bottomRowH - trailPlaceable.height) / 2
+        val trailY = (compactTrailY + (expandedTrailY - compactTrailY) * expandFraction).roundToInt()
+        val trailX = maxW - trailPlaceable.width
+
+        val chipsX = attachPlaceable.width + gapChips
+        val chipsY = (bottomRowStartY + (bottomRowH - chipsPlaceable.height) / 2)
+            .coerceAtMost(totalH - chipsPlaceable.height)
+
+        val compactDictY = (compactRowH - dictPlaceable.height) / 2
+        val expandedDictY = bottomRowStartY + (bottomRowH - dictPlaceable.height) / 2
+        val dictY = (compactDictY + (expandedDictY - compactDictY) * expandFraction).roundToInt()
+
+        layout(maxW, totalH) {
+            fieldPlaceable.placeRelative(fieldX, fieldY)
+            if (nonDictatingAlpha > 0.01f) {
+                if (expandFraction > 0.01f && hasChips) {
+                    chipsPlaceable.placeRelative(chipsX, chipsY)
+                }
+                trailPlaceable.placeRelative(trailX, trailY)
+            }
+            if (showDictLayer) {
+                dictPlaceable.placeRelative(dictStartX, dictY)
+            }
+            attachPlaceable.placeRelative(0, attachY)
+        }
+    }
+}
+
+@Composable
+private fun ComposerPersistentTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    fieldInteraction: MutableInteractionSource,
+    fieldAlpha: Float,
+    expanded: Boolean,
+    keyboardOptions: KeyboardOptions,
+    keyboardActions: KeyboardActions,
+    onTextFieldOriginInRootChanged: ((Offset) -> Unit)?,
+) {
+    val colors = OpuixTheme.colors
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        interactionSource = fieldInteraction,
+        modifier = Modifier
+            .onGloballyPositioned { coords ->
+                onTextFieldOriginInRootChanged?.invoke(coords.positionInRoot())
+            }
+            .graphicsLayer { alpha = fieldAlpha }
+            .padding(vertical = 4.dp),
+        textStyle = OpuixTheme.typography.bodyLarge.copy(
+            color = colors.textPrimary,
+        ),
+        cursorBrush = SolidColor(colors.accent),
+        maxLines = if (expanded) 5 else 1,
+        keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions,
+        decorationBox = { innerTextField ->
+            Box(contentAlignment = Alignment.CenterStart) {
+                if (value.isEmpty()) {
+                    AnimatedContent(
+                        targetState = placeholder,
+                        transitionSpec = {
+                            fadeIn(
+                                tween(
+                                    durationMillis = 90,
+                                    delayMillis = 55,
+                                    easing = OpuixMotion.EaseOut,
+                                ),
+                            ) togetherWith fadeOut(
+                                tween(
+                                    durationMillis = 55,
+                                    easing = OpuixMotion.EaseExit,
+                                ),
+                            )
+                        },
+                        label = "composerPlaceholder",
+                    ) { animatedPlaceholder ->
+                        Text(
+                            text = animatedPlaceholder,
+                            style = OpuixTheme.typography.bodyLarge,
+                            color = colors.textTertiary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                innerTextField()
+            }
+        },
+    )
+}
+
+@Composable
+private fun ComposerChipsSlot(
+    expandFraction: Float,
+    nonDictatingAlpha: Float,
+    hasChips: Boolean,
+    modelLabel: String?,
+    effortLabel: String?,
+    onModelClick: (() -> Unit)?,
+    modelMenuContent: (@Composable () -> Unit)?,
+    thinkingEnabled: Boolean,
+    onThinkingToggle: (() -> Unit)?,
+    thinkingLabel: String,
+) {
+    val colors = OpuixTheme.colors
+    val chipFadeAlpha = ((expandFraction - 0.35f) / 0.65f).coerceIn(0f, 1f)
+    Row(
+        modifier = Modifier.graphicsLayer {
+            alpha = chipFadeAlpha * nonDictatingAlpha
+            val s = 0.92f + 0.08f * expandFraction
+            scaleX = s
+            scaleY = s
+            transformOrigin = TransformOrigin(0f, 0.5f)
+        },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        if (hasChips && expandFraction > 0.01f) {
+            if (!modelLabel.isNullOrBlank()) {
+                Box {
+                    val pillBg = if (colors.isDark) Color(0xFF2A2A29) else Color(0xFFF6F6F6)
                     Row(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 8.dp)
-                            .heightIn(min = 40.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(transcribingBg, RoundedCornerShape(14.dp))
-                            .padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                            .height(34.dp)
+                            .clip(OpuixTheme.shapes.pill)
+                            .background(pillBg, OpuixTheme.shapes.pill)
+                            .clickable(
+                                enabled = onModelClick != null,
+                                role = Role.Button,
+                                onClick = { onModelClick?.invoke() },
+                            )
+                            .animateContentSize(animationSpec = OpuixMotion.springDefaultSpatial())
+                            .padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            imageVector = OpuixIcons.ComposeEdit,
-                            contentDescription = null,
-                            size = 15.dp,
-                            tint = colors.textSecondary,
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            text = editingBannerLabel.orEmpty(),
-                            style = OpuixTheme.typography.bodySmall.copy(
-                                fontSize = 13.5.sp,
-                                fontWeight = OpuixFontWeights.Medium,
-                            ),
-                            color = colors.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (onCancelEdit != null) {
-                            Box(
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(OpuixTheme.shapes.circle)
-                                    .clickable(role = Role.Button, onClick = onCancelEdit),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = OpuixIcons.Close,
-                                    contentDescription = "Cancel edit",
-                                    size = 14.dp,
-                                    tint = colors.textPrimary,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                AnimatedVisibility(
-                    visible = isTranscribing,
-                    enter = expandVertically(
-                        animationSpec = tween(200, easing = OpuixMotion.EaseEmphasizedDecelerate),
-                    ) + fadeIn(tween(180, easing = OpuixMotion.EaseOut)),
-                    exit = shrinkVertically(
-                        animationSpec = tween(180, easing = OpuixMotion.EaseExit),
-                    ) + fadeOut(tween(140, easing = OpuixMotion.EaseExit)),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 8.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(transcribingBg, RoundedCornerShape(16.dp))
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = transcribingTitle,
-                            style = OpuixTheme.typography.bodyMedium.copy(
-                                fontSize = 14.sp,
-                                fontWeight = OpuixFontWeights.Medium,
-                            ),
-                            color = colors.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (transcribingSubtitle.isNotBlank()) {
+                        AnimatedContent(
+                            targetState = modelLabel,
+                            transitionSpec = {
+                                (
+                                    slideInVertically(
+                                        animationSpec = tween(260, easing = OpuixMotion.EaseEmphasizedDecelerate),
+                                    ) { it } + fadeIn(tween(200))
+                                    ) togetherWith (
+                                    slideOutVertically(
+                                        animationSpec = tween(240, easing = OpuixMotion.EaseEmphasizedDecelerate),
+                                    ) { -it } + fadeOut(tween(160))
+                                    ) using SizeTransform(clip = false)
+                            },
+                            label = "composerModelLabel",
+                        ) { animatedModel ->
                             Text(
-                                text = transcribingSubtitle,
+                                text = animatedModel,
                                 style = OpuixTheme.typography.bodySmall.copy(
-                                    fontSize = 12.5.sp,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = OpuixFontWeights.Medium,
                                 ),
-                                color = colors.textTertiary,
-                                maxLines = 2,
+                                color = colors.textPrimary,
+                                maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
+                        if (!effortLabel.isNullOrBlank()) {
+                            Spacer(Modifier.width(6.dp))
+                            AnimatedContent(
+                                targetState = effortLabel,
+                                transitionSpec = {
+                                    (
+                                        slideInVertically(
+                                            animationSpec = tween(260, easing = OpuixMotion.EaseEmphasizedDecelerate),
+                                        ) { it } + fadeIn(tween(200))
+                                        ) togetherWith (
+                                        slideOutVertically(
+                                            animationSpec = tween(240, easing = OpuixMotion.EaseEmphasizedDecelerate),
+                                        ) { -it } + fadeOut(tween(160))
+                                        ) using SizeTransform(clip = false)
+                                },
+                                label = "composerEffortLabel",
+                            ) { animatedEffort ->
+                                Text(
+                                    text = animatedEffort,
+                                    style = OpuixTheme.typography.bodySmall.copy(
+                                        fontSize = 13.5.sp,
+                                        fontWeight = OpuixFontWeights.Regular,
+                                    ),
+                                    color = colors.textSecondary,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
                     }
+                    modelMenuContent?.invoke()
                 }
+            }
 
-                // Single persistent Layout keeping BasicTextField permanently mounted across
-                // 1-row <-> 2-row morph and dictation toggles so focus and IME NEVER drop.
-                Layout(
-                    modifier = Modifier.fillMaxWidth(),
-                    content = {
-                        // [0] Leading `+` button (rotates smoothly 0° -> 45° into `×` when dictating)
-                        Box {
-                            ComposerAttachButton(
-                                attachMenuExpanded = attachMenuExpanded,
-                                isDictating = isDictating,
-                                dictationFraction = dictationFraction,
-                                expandFraction = expandFraction,
-                                attachScale = attachScale,
-                                attachRotation = attachRotation,
-                                attachInteraction = attachInteraction,
-                                onAttachClick = if (isDictating) onCancelDictation else onAttachClick,
-                                attachMenuContent = if (isDictating) null else attachMenuContent,
-                            )
-                        }
-
-                        // [1] Persistent text field (NEVER unmounted!)
-                        BasicTextField(
-                            value = value,
-                            onValueChange = onValueChange,
-                            interactionSource = fieldInteraction,
-                            modifier = Modifier
-                                .onGloballyPositioned { coords ->
-                                    onTextFieldOriginInRootChanged?.invoke(coords.positionInRoot())
-                                }
-                                .graphicsLayer { alpha = fieldAlpha }
-                                .padding(vertical = 4.dp),
-                            textStyle = OpuixTheme.typography.bodyLarge.copy(
-                                color = colors.textPrimary,
-                            ),
-                            cursorBrush = SolidColor(colors.accent),
-                            maxLines = if (expanded) 5 else 1,
-                            keyboardOptions = keyboardOptions,
-                            keyboardActions = keyboardActions,
-                            decorationBox = { innerTextField ->
-                                Box(contentAlignment = Alignment.CenterStart) {
-                                    if (value.isEmpty()) {
-                                        AnimatedContent(
-                                            targetState = placeholder,
-                                            transitionSpec = {
-                                                fadeIn(
-                                                    tween(
-                                                        durationMillis = 90,
-                                                        delayMillis = 55,
-                                                        easing = OpuixMotion.EaseOut,
-                                                    ),
-                                                ) togetherWith fadeOut(
-                                                    tween(
-                                                        durationMillis = 55,
-                                                        easing = OpuixMotion.EaseExit,
-                                                    ),
-                                                )
-                                            },
-                                            label = "composerPlaceholder",
-                                        ) { animatedPlaceholder ->
-                                            Text(
-                                                text = animatedPlaceholder,
-                                                style = OpuixTheme.typography.bodyLarge,
-                                                color = colors.textTertiary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                    }
-                                    innerTextField()
-                                }
-                            },
-                        )
-
-                        // [2] Merged borderless Model/Effort pill (no chevron) + optional Thinking toggle
-                        val chipFadeAlpha = ((expandFraction - 0.35f) / 0.65f).coerceIn(0f, 1f)
-                        Row(
-                            modifier = Modifier.graphicsLayer {
-                                alpha = chipFadeAlpha * nonDictatingAlpha
-                                val s = 0.92f + 0.08f * expandFraction
-                                scaleX = s
-                                scaleY = s
-                                transformOrigin = TransformOrigin(0f, 0.5f)
-                            },
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            if (hasChips && expandFraction > 0.01f) {
-                                if (!modelLabel.isNullOrBlank()) {
-                                    Box {
-                                        val pillBg = if (colors.isDark) Color(0xFF2A2A29) else Color(0xFFF6F6F6)
-                                        Row(
-                                            modifier = Modifier
-                                                .height(34.dp)
-                                                .clip(OpuixTheme.shapes.pill)
-                                                .background(pillBg, OpuixTheme.shapes.pill)
-                                                .clickable(
-                                                    enabled = onModelClick != null,
-                                                    role = Role.Button,
-                                                    onClick = { onModelClick?.invoke() },
-                                                )
-                                                .animateContentSize(animationSpec = OpuixMotion.springDefaultSpatial())
-                                                .padding(horizontal = 12.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            AnimatedContent(
-                                                targetState = modelLabel,
-                                                transitionSpec = {
-                                                    (
-                                                        slideInVertically(
-                                                            animationSpec = tween(260, easing = OpuixMotion.EaseEmphasizedDecelerate),
-                                                        ) { it } + fadeIn(tween(200))
-                                                        ) togetherWith (
-                                                        slideOutVertically(
-                                                            animationSpec = tween(240, easing = OpuixMotion.EaseEmphasizedDecelerate),
-                                                        ) { -it } + fadeOut(tween(160))
-                                                        ) using SizeTransform(clip = false)
-                                                },
-                                                label = "composerModelLabel",
-                                            ) { animatedModel ->
-                                                Text(
-                                                    text = animatedModel,
-                                                    style = OpuixTheme.typography.bodySmall.copy(
-                                                        fontSize = 13.5.sp,
-                                                        fontWeight = OpuixFontWeights.Medium,
-                                                    ),
-                                                    color = colors.textPrimary,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            }
-                                            if (!effortLabel.isNullOrBlank()) {
-                                                Spacer(Modifier.width(6.dp))
-                                                AnimatedContent(
-                                                    targetState = effortLabel,
-                                                    transitionSpec = {
-                                                        (
-                                                            slideInVertically(
-                                                                animationSpec = tween(260, easing = OpuixMotion.EaseEmphasizedDecelerate),
-                                                            ) { it } + fadeIn(tween(200))
-                                                            ) togetherWith (
-                                                            slideOutVertically(
-                                                                animationSpec = tween(240, easing = OpuixMotion.EaseEmphasizedDecelerate),
-                                                            ) { -it } + fadeOut(tween(160))
-                                                            ) using SizeTransform(clip = false)
-                                                    },
-                                                    label = "composerEffortLabel",
-                                                ) { animatedEffort ->
-                                                    Text(
-                                                        text = animatedEffort,
-                                                        style = OpuixTheme.typography.bodySmall.copy(
-                                                            fontSize = 13.5.sp,
-                                                            fontWeight = OpuixFontWeights.Regular,
-                                                        ),
-                                                        color = colors.textSecondary,
-                                                        maxLines = 1,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        modelMenuContent?.invoke()
-                                    }
-                                }
-
-                                if (onThinkingToggle != null) {
-                                    val chipBg by animateColorAsState(
-                                        targetValue = if (thinkingEnabled) colors.interactiveContainer else colors.surfaceControl,
-                                        animationSpec = OpuixMotion.springFastEffects(),
-                                    )
-                                    val chipBorder by animateColorAsState(
-                                        targetValue = if (thinkingEnabled) colors.interactive else colors.borderSubtle,
-                                        animationSpec = OpuixMotion.springFastEffects(),
-                                    )
-                                    val chipFg by animateColorAsState(
-                                        targetValue = if (thinkingEnabled) colors.interactiveText else colors.textSecondary,
-                                        animationSpec = OpuixMotion.springFastEffects(),
-                                    )
-                                    Row(
-                                        modifier = Modifier
-                                            .height(34.dp)
-                                            .clip(OpuixTheme.shapes.pill)
-                                            .background(chipBg, OpuixTheme.shapes.pill)
-                                            .border(1.dp, chipBorder, OpuixTheme.shapes.pill)
-                                            .clickable(role = Role.Switch, onClick = onThinkingToggle)
-                                            .padding(horizontal = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = OpuixIcons.Sparkles,
-                                            contentDescription = null,
-                                            size = 14.dp,
-                                            tint = chipFg,
-                                        )
-                                        Text(
-                                            text = thinkingLabel,
-                                            style = OpuixTheme.typography.bodySmallEmphasized,
-                                            color = chipFg,
-                                            maxLines = 1,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        // [3] Trailing controls (`VoiceShortcut` + `Mic` + `Voice/Send/Stop`)
-                        Row(
-                            modifier = Modifier.graphicsLayer { alpha = nonDictatingAlpha },
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            AnimatedVisibility(
-                                visible = showVoiceShortcut,
-                                enter = fadeIn(tween(150, easing = OpuixMotion.EaseOut)) +
-                                    scaleIn(OpuixMotion.springFastSpatial(), initialScale = 0.8f) +
-                                    expandHorizontally(OpuixMotion.springFastSpatial()),
-                                exit = fadeOut(tween(120, easing = OpuixMotion.EaseExit)) +
-                                    scaleOut(tween(120, easing = OpuixMotion.EaseExit), targetScale = 0.8f) +
-                                    shrinkHorizontally(tween(140, easing = OpuixMotion.EaseExit)),
-                            ) {
-                                ComposerVoiceShortcutButton(
-                                    onClick = { (onVoiceClick ?: onMicClick)?.invoke() },
-                                )
-                            }
-                            if (showMic && !isGenerating) {
-                                ComposerMicButton(
-                                    expandFraction = expandFraction,
-                                    micScale = micScale,
-                                    micInteraction = micInteraction,
-                                    onMicClick = onMicClick,
-                                )
-                            }
-                            ComposerPrimaryButton(
-                                mode = primaryMode,
-                                scale = primaryScale,
-                                interactionSource = primaryInteraction,
-                                enabled = (isGenerating && onStopClick != null) || onPrimaryActionClick != null,
-                                onClick = handlePrimaryClick,
-                            )
-                        }
-
-                        // [4] In-place voice dictation bar (sits right of the rotating `+ -> ×` leading button)
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .graphicsLayer { alpha = dictationFraction },
-                        ) {
-                            if (isDictating || dictationFraction > 0.01f) {
-                                ComposerDictationRow(
-                                    isDictating = isDictating,
-                                    dictationLevel = dictationLevel,
-                                    dictationSampleSeq = dictationSampleSeq,
-                                    onFinishDictation = onFinishDictation,
-                                    onSendDictation = onSendDictation,
-                                )
-                            }
-                        }
-                    },
-                ) { measurables, constraints ->
-                    val maxW = constraints.maxWidth
-                    val gapAttach = 10.dp.roundToPx()
-                    val gapDict = 8.dp.roundToPx()
-                    val gapTrail = 8.dp.roundToPx()
-                    val gapChips = 5.dp.roundToPx()
-                    val rowGap = 8.dp.roundToPx()
-                    val fieldPadHExpanded = 8.dp.roundToPx()
-                    val fieldTopPadExpanded = 2.dp.roundToPx()
-
-                    val loose = Constraints(minWidth = 0, maxWidth = maxW, minHeight = 0, maxHeight = Constraints.Infinity)
-                    val attachPlaceable = measurables[0].measure(loose)
-                    val trailPlaceable = measurables[3].measure(loose)
-
-                    val compactFieldMaxW = (maxW - attachPlaceable.width - gapAttach - trailPlaceable.width - gapTrail)
-                        .coerceAtLeast(1)
-                    val expandedFieldMaxW = (maxW - fieldPadHExpanded * 2).coerceAtLeast(1)
-                    val fieldTargetW = (compactFieldMaxW + (expandedFieldMaxW - compactFieldMaxW) * expandFraction)
-                        .roundToInt()
-                        .coerceIn(1, maxW)
-
-                    val fieldPlaceable = measurables[1].measure(
-                        Constraints(minWidth = fieldTargetW, maxWidth = fieldTargetW, minHeight = 0, maxHeight = Constraints.Infinity),
+            if (onThinkingToggle != null) {
+                val chipBg by animateColorAsState(
+                    targetValue = if (thinkingEnabled) colors.interactiveContainer else colors.surfaceControl,
+                    animationSpec = OpuixMotion.springFastEffects(),
+                )
+                val chipBorder by animateColorAsState(
+                    targetValue = if (thinkingEnabled) colors.interactive else colors.borderSubtle,
+                    animationSpec = OpuixMotion.springFastEffects(),
+                )
+                val chipFg by animateColorAsState(
+                    targetValue = if (thinkingEnabled) colors.interactiveText else colors.textSecondary,
+                    animationSpec = OpuixMotion.springFastEffects(),
+                )
+                Row(
+                    modifier = Modifier
+                        .height(34.dp)
+                        .clip(OpuixTheme.shapes.pill)
+                        .background(chipBg, OpuixTheme.shapes.pill)
+                        .border(1.dp, chipBorder, OpuixTheme.shapes.pill)
+                        .clickable(role = Role.Switch, onClick = onThinkingToggle)
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Icon(
+                        imageVector = OpuixIcons.Sparkles,
+                        contentDescription = null,
+                        size = 14.dp,
+                        tint = chipFg,
                     )
-
-                    val chipsMaxW = (maxW - attachPlaceable.width - gapChips - trailPlaceable.width - gapChips)
-                        .coerceAtLeast(0)
-                    val chipsPlaceable = measurables[2].measure(
-                        Constraints(minWidth = 0, maxWidth = chipsMaxW, minHeight = 0, maxHeight = Constraints.Infinity),
+                    Text(
+                        text = thinkingLabel,
+                        style = OpuixTheme.typography.bodySmallEmphasized,
+                        color = chipFg,
+                        maxLines = 1,
                     )
-
-                    val dictStartX = attachPlaceable.width + gapDict
-                    val dictW = (maxW - dictStartX).coerceAtLeast(1)
-                    val dictPlaceable = measurables[4].measure(
-                        Constraints(minWidth = dictW, maxWidth = dictW, minHeight = 0, maxHeight = Constraints.Infinity),
-                    )
-
-                    val showDictLayer = isDictating || dictationFraction > 0.01f
-                    val minDictCompactH = if (showDictLayer) max(dictPlaceable.height, 42.dp.roundToPx()) else 0
-                    val compactRowH = max(
-                        max(attachPlaceable.height, max(fieldPlaceable.height, trailPlaceable.height)),
-                        minDictCompactH,
-                    )
-                    val bottomRowH = max(
-                        max(attachPlaceable.height, max(chipsPlaceable.height, trailPlaceable.height)),
-                        if (showDictLayer) dictPlaceable.height else 0,
-                    )
-                    val expandedH = fieldTopPadExpanded + fieldPlaceable.height + rowGap + bottomRowH
-
-                    val totalH = (compactRowH + (expandedH - compactRowH) * expandFraction).roundToInt()
-
-                    val compactFieldX = attachPlaceable.width + gapAttach
-                    val fieldX = (compactFieldX + (fieldPadHExpanded - compactFieldX) * expandFraction).roundToInt()
-                    val compactFieldY = (compactRowH - fieldPlaceable.height) / 2
-                    val fieldY = (compactFieldY + (fieldTopPadExpanded - compactFieldY) * expandFraction).roundToInt()
-
-                    val bottomRowStartY = expandedH - bottomRowH
-                    val compactAttachY = (compactRowH - attachPlaceable.height) / 2
-                    val expandedAttachY = bottomRowStartY + (bottomRowH - attachPlaceable.height) / 2
-                    val attachY = (compactAttachY + (expandedAttachY - compactAttachY) * expandFraction).roundToInt()
-
-                    val compactTrailY = (compactRowH - trailPlaceable.height) / 2
-                    val expandedTrailY = bottomRowStartY + (bottomRowH - trailPlaceable.height) / 2
-                    val trailY = (compactTrailY + (expandedTrailY - compactTrailY) * expandFraction).roundToInt()
-                    val trailX = maxW - trailPlaceable.width
-
-                    val chipsX = attachPlaceable.width + gapChips
-                    val chipsY = (bottomRowStartY + (bottomRowH - chipsPlaceable.height) / 2)
-                        .coerceAtMost(totalH - chipsPlaceable.height)
-
-                    val compactDictY = (compactRowH - dictPlaceable.height) / 2
-                    val expandedDictY = bottomRowStartY + (bottomRowH - dictPlaceable.height) / 2
-                    val dictY = (compactDictY + (expandedDictY - compactDictY) * expandFraction).roundToInt()
-
-                    layout(maxW, totalH) {
-                        fieldPlaceable.placeRelative(fieldX, fieldY)
-                        if (nonDictatingAlpha > 0.01f) {
-                            if (expandFraction > 0.01f && hasChips) {
-                                chipsPlaceable.placeRelative(chipsX, chipsY)
-                            }
-                            trailPlaceable.placeRelative(trailX, trailY)
-                        }
-                        if (showDictLayer) {
-                            dictPlaceable.placeRelative(dictStartX, dictY)
-                        }
-                        attachPlaceable.placeRelative(0, attachY)
-                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ComposerTrailingControlsSlot(
+    nonDictatingAlpha: Float,
+    showVoiceShortcut: Boolean,
+    onVoiceClick: (() -> Unit)?,
+    onMicClick: (() -> Unit)?,
+    showMic: Boolean,
+    isGenerating: Boolean,
+    expandFraction: Float,
+    primaryMode: ComposerPrimaryMode,
+    primaryEnabled: Boolean,
+    onPrimaryClick: () -> Unit,
+) {
+    val micInteraction = remember { MutableInteractionSource() }
+    val micPressed by micInteraction.collectIsPressedAsState()
+    val micScale by animateFloatAsState(
+        targetValue = if (micPressed) OpuixMotion.PressScaleIcon else 1f,
+        animationSpec = OpuixMotion.springFastSpatial(OpuixMotion.FineVisibilityThreshold),
+    )
+
+    val primaryInteraction = remember { MutableInteractionSource() }
+    val primaryPressed by primaryInteraction.collectIsPressedAsState()
+    val primaryScale by animateFloatAsState(
+        targetValue = if (primaryPressed) 0.90f else 1f,
+        animationSpec = OpuixMotion.springFastSpatial(OpuixMotion.FineVisibilityThreshold),
+    )
+
+    Row(
+        modifier = Modifier.graphicsLayer { alpha = nonDictatingAlpha },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        AnimatedVisibility(
+            visible = showVoiceShortcut,
+            enter = fadeIn(tween(150, easing = OpuixMotion.EaseOut)) +
+                scaleIn(OpuixMotion.springFastSpatial(), initialScale = 0.8f) +
+                expandHorizontally(OpuixMotion.springFastSpatial()),
+            exit = fadeOut(tween(120, easing = OpuixMotion.EaseExit)) +
+                scaleOut(tween(120, easing = OpuixMotion.EaseExit), targetScale = 0.8f) +
+                shrinkHorizontally(tween(140, easing = OpuixMotion.EaseExit)),
+        ) {
+            ComposerVoiceShortcutButton(
+                onClick = { (onVoiceClick ?: onMicClick)?.invoke() },
+            )
+        }
+        if (showMic && !isGenerating) {
+            ComposerMicButton(
+                expandFraction = expandFraction,
+                micScale = micScale,
+                micInteraction = micInteraction,
+                onMicClick = onMicClick,
+            )
+        }
+        ComposerPrimaryButton(
+            mode = primaryMode,
+            scale = primaryScale,
+            interactionSource = primaryInteraction,
+            enabled = primaryEnabled,
+            onClick = onPrimaryClick,
+        )
     }
 }
 
@@ -1921,32 +2190,6 @@ fun VoiceDockControls(
         animationSpec = OpuixMotion.springFastEffects(),
     )
 
-    val attachInteraction = remember { MutableInteractionSource() }
-    val attachPressed by attachInteraction.collectIsPressedAsState()
-    val attachScale by animateFloatAsState(
-        targetValue = if (attachPressed) OpuixMotion.PressScaleIcon else 1f,
-        animationSpec = OpuixMotion.springFastSpatial(OpuixMotion.FineVisibilityThreshold),
-    )
-
-    val speakerInteraction = remember { MutableInteractionSource() }
-    val speakerPressed by speakerInteraction.collectIsPressedAsState()
-    val speakerScale by animateFloatAsState(
-        targetValue = if (speakerPressed) OpuixMotion.PressScaleIcon else 1f,
-        animationSpec = OpuixMotion.springFastSpatial(OpuixMotion.FineVisibilityThreshold),
-    )
-    val speakerTint by animateColorAsState(
-        targetValue = if (isSpeakerMuted) speakerMutedIconTint else colors.textPrimary,
-        animationSpec = OpuixMotion.springFastEffects(),
-        label = "voiceSpeakerTint",
-    )
-
-    val closeInteraction = remember { MutableInteractionSource() }
-    val closePressed by closeInteraction.collectIsPressedAsState()
-    val closeScale by animateFloatAsState(
-        targetValue = if (closePressed) 0.90f else 1f,
-        animationSpec = OpuixMotion.springFastSpatial(OpuixMotion.FineVisibilityThreshold),
-    )
-
     Box(modifier = modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
@@ -2032,148 +2275,202 @@ fun VoiceDockControls(
                 }
             }
 
-            // Lower row: [ 48dp + | Model ⌄⌃ pill ] left and [ 48dp Speaker | Solid #141413 × ] right
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+            VoiceDockBottomRow(
+                controlBg = controlBg,
+                controlBorder = controlBorder,
+                closeFill = closeFill,
+                speakerMutedIconTint = speakerMutedIconTint,
+                modelLabel = modelLabel,
+                onModelClick = onModelClick,
+                onAttachClick = onAttachClick,
+                isSpeakerMuted = isSpeakerMuted,
+                onSpeakerToggle = onSpeakerToggle,
+                onClose = onClose,
+            )
+        }
+    }
+}
+
+@Composable
+private fun VoiceDockBottomRow(
+    controlBg: Color,
+    controlBorder: Color,
+    closeFill: Color,
+    speakerMutedIconTint: Color,
+    modelLabel: String?,
+    onModelClick: (() -> Unit)?,
+    onAttachClick: (() -> Unit)?,
+    isSpeakerMuted: Boolean,
+    onSpeakerToggle: (() -> Unit)?,
+    onClose: () -> Unit,
+) {
+    val colors = OpuixTheme.colors
+    val attachInteraction = remember { MutableInteractionSource() }
+    val attachPressed by attachInteraction.collectIsPressedAsState()
+    val attachScale by animateFloatAsState(
+        targetValue = if (attachPressed) OpuixMotion.PressScaleIcon else 1f,
+        animationSpec = OpuixMotion.springFastSpatial(OpuixMotion.FineVisibilityThreshold),
+    )
+
+    val speakerInteraction = remember { MutableInteractionSource() }
+    val speakerPressed by speakerInteraction.collectIsPressedAsState()
+    val speakerScale by animateFloatAsState(
+        targetValue = if (speakerPressed) OpuixMotion.PressScaleIcon else 1f,
+        animationSpec = OpuixMotion.springFastSpatial(OpuixMotion.FineVisibilityThreshold),
+    )
+    val speakerTint by animateColorAsState(
+        targetValue = if (isSpeakerMuted) speakerMutedIconTint else colors.textPrimary,
+        animationSpec = OpuixMotion.springFastEffects(),
+        label = "voiceSpeakerTint",
+    )
+
+    val closeInteraction = remember { MutableInteractionSource() }
+    val closePressed by closeInteraction.collectIsPressedAsState()
+    val closeScale by animateFloatAsState(
+        targetValue = if (closePressed) 0.90f else 1f,
+        animationSpec = OpuixMotion.springFastSpatial(OpuixMotion.FineVisibilityThreshold),
+    )
+
+    // Lower row: [ 48dp + | Model ⌄⌃ pill ] left and [ 48dp Speaker | Solid #141413 × ] right
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .graphicsLayer {
+                        scaleX = attachScale
+                        scaleY = attachScale
+                    }
+                    .clip(OpuixTheme.shapes.circle)
+                    .background(controlBg, OpuixTheme.shapes.circle)
+                    .border(1.dp, controlBorder, OpuixTheme.shapes.circle)
+                    .clickable(
+                        interactionSource = attachInteraction,
+                        indication = null,
+                        enabled = onAttachClick != null,
+                        role = Role.Button,
+                        onClick = { onAttachClick?.invoke() },
+                    ),
+                contentAlignment = Alignment.Center,
             ) {
+                Icon(
+                    imageVector = OpuixIcons.Add,
+                    contentDescription = "Add",
+                    size = 20.dp,
+                    tint = colors.textPrimary,
+                )
+            }
+            if (!modelLabel.isNullOrBlank()) {
+                val chevronTint = colors.textTertiary
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .graphicsLayer {
-                                scaleX = attachScale
-                                scaleY = attachScale
-                            }
-                            .clip(OpuixTheme.shapes.circle)
-                            .background(controlBg, OpuixTheme.shapes.circle)
-                            .border(1.dp, controlBorder, OpuixTheme.shapes.circle)
-                            .clickable(
-                                interactionSource = attachInteraction,
-                                indication = null,
-                                enabled = onAttachClick != null,
-                                role = Role.Button,
-                                onClick = { onAttachClick?.invoke() },
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = OpuixIcons.Add,
-                            contentDescription = "Add",
-                            size = 20.dp,
-                            tint = colors.textPrimary,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .clip(OpuixTheme.shapes.pill)
+                        .background(controlBg, OpuixTheme.shapes.pill)
+                        .border(1.dp, controlBorder, OpuixTheme.shapes.pill)
+                        .clickable(
+                            enabled = onModelClick != null,
+                            role = Role.Button,
+                            onClick = { onModelClick?.invoke() },
                         )
-                    }
-                    if (!modelLabel.isNullOrBlank()) {
-                        val chevronTint = colors.textTertiary
-                        Row(
-                            modifier = Modifier
-                                .height(48.dp)
-                                .clip(OpuixTheme.shapes.pill)
-                                .background(controlBg, OpuixTheme.shapes.pill)
-                                .border(1.dp, controlBorder, OpuixTheme.shapes.pill)
-                                .clickable(
-                                    enabled = onModelClick != null,
-                                    role = Role.Button,
-                                    onClick = { onModelClick?.invoke() },
-                                )
-                                .padding(horizontal = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(
-                                text = modelLabel,
-                                style = OpuixTheme.typography.button,
-                                color = colors.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            // Crisp dual up/down chevron (`⌃⌄`)
-                            Canvas(modifier = Modifier.size(width = 10.dp, height = 14.dp)) {
-                                val stroke = Stroke(
-                                    width = 1.4.dp.toPx(),
-                                    cap = StrokeCap.Round,
-                                    join = StrokeJoin.Round,
-                                )
-                                val cx = size.width / 2f
-                                val halfW = size.width * 0.34f
-                                val upPath = Path().apply {
-                                    moveTo(cx - halfW, size.height * 0.38f)
-                                    lineTo(cx, size.height * 0.16f)
-                                    lineTo(cx + halfW, size.height * 0.38f)
-                                }
-                                val downPath = Path().apply {
-                                    moveTo(cx - halfW, size.height * 0.62f)
-                                    lineTo(cx, size.height * 0.84f)
-                                    lineTo(cx + halfW, size.height * 0.62f)
-                                }
-                                drawPath(upPath, color = chevronTint, style = stroke)
-                                drawPath(downPath, color = chevronTint, style = stroke)
-                            }
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = modelLabel,
+                        style = OpuixTheme.typography.button,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    // Crisp dual up/down chevron (`⌃⌄`)
+                    Canvas(modifier = Modifier.size(width = 10.dp, height = 14.dp)) {
+                        val stroke = Stroke(
+                            width = 1.4.dp.toPx(),
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round,
+                        )
+                        val cx = size.width / 2f
+                        val halfW = size.width * 0.34f
+                        val upPath = Path().apply {
+                            moveTo(cx - halfW, size.height * 0.38f)
+                            lineTo(cx, size.height * 0.16f)
+                            lineTo(cx + halfW, size.height * 0.38f)
                         }
+                        val downPath = Path().apply {
+                            moveTo(cx - halfW, size.height * 0.62f)
+                            lineTo(cx, size.height * 0.84f)
+                            lineTo(cx + halfW, size.height * 0.62f)
+                        }
+                        drawPath(upPath, color = chevronTint, style = stroke)
+                        drawPath(downPath, color = chevronTint, style = stroke)
                     }
                 }
+            }
+        }
 
-                Spacer(Modifier.weight(1f))
+        Spacer(Modifier.weight(1f))
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .graphicsLayer {
-                                scaleX = speakerScale
-                                scaleY = speakerScale
-                            }
-                            .clip(OpuixTheme.shapes.circle)
-                            .background(controlBg, OpuixTheme.shapes.circle)
-                            .border(1.dp, controlBorder, OpuixTheme.shapes.circle)
-                            .clickable(
-                                interactionSource = speakerInteraction,
-                                indication = null,
-                                enabled = onSpeakerToggle != null,
-                                role = Role.Button,
-                                onClick = { onSpeakerToggle?.invoke() },
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = if (isSpeakerMuted) OpuixIcons.VolumeSlash else OpuixIcons.VolumeHigh,
-                            contentDescription = if (isSpeakerMuted) "Unmute speaker" else "Mute speaker",
-                            size = 20.dp,
-                            tint = speakerTint,
-                        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .graphicsLayer {
+                        scaleX = speakerScale
+                        scaleY = speakerScale
                     }
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .graphicsLayer {
-                                scaleX = closeScale
-                                scaleY = closeScale
-                            }
-                            .clip(OpuixTheme.shapes.circle)
-                            .background(closeFill, OpuixTheme.shapes.circle)
-                            .clickable(
-                                interactionSource = closeInteraction,
-                                indication = null,
-                                role = Role.Button,
-                                onClick = onClose,
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = OpuixIcons.Close,
-                            contentDescription = "End voice mode",
-                            size = 20.dp,
-                            tint = colors.textOnInverse,
-                        )
+                    .clip(OpuixTheme.shapes.circle)
+                    .background(controlBg, OpuixTheme.shapes.circle)
+                    .border(1.dp, controlBorder, OpuixTheme.shapes.circle)
+                    .clickable(
+                        interactionSource = speakerInteraction,
+                        indication = null,
+                        enabled = onSpeakerToggle != null,
+                        role = Role.Button,
+                        onClick = { onSpeakerToggle?.invoke() },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (isSpeakerMuted) OpuixIcons.VolumeSlash else OpuixIcons.VolumeHigh,
+                    contentDescription = if (isSpeakerMuted) "Unmute speaker" else "Mute speaker",
+                    size = 20.dp,
+                    tint = speakerTint,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .graphicsLayer {
+                        scaleX = closeScale
+                        scaleY = closeScale
                     }
-                }
+                    .clip(OpuixTheme.shapes.circle)
+                    .background(closeFill, OpuixTheme.shapes.circle)
+                    .clickable(
+                        interactionSource = closeInteraction,
+                        indication = null,
+                        role = Role.Button,
+                        onClick = onClose,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = OpuixIcons.Close,
+                    contentDescription = "End voice mode",
+                    size = 20.dp,
+                    tint = colors.textOnInverse,
+                )
             }
         }
     }
@@ -2340,143 +2637,173 @@ fun VoiceModeOverlay(
                     )
                 }
 
-                // 2-tier Voice dock at bottom
-                Column(
+                VoiceModeOverlayDock(
+                    controlBg = controlBg,
+                    controlBorder = controlBorder,
+                    isMuted = isMuted,
+                    onMuteToggle = onMuteToggle,
+                    modelLabel = modelLabel,
+                    onModelClick = onModelClick,
+                    onAttachClick = onAttachClick,
+                    onSpeakerToggle = onSpeakerToggle,
+                    isSpeakerMuted = isSpeakerMuted,
+                    onClose = onClose,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .navigationBarsPadding()
                         .padding(horizontal = 20.dp, vertical = 22.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VoiceModeOverlayDock(
+    controlBg: Color,
+    controlBorder: Color,
+    isMuted: Boolean,
+    onMuteToggle: (() -> Unit)?,
+    modelLabel: String?,
+    onModelClick: (() -> Unit)?,
+    onAttachClick: (() -> Unit)?,
+    onSpeakerToggle: (() -> Unit)?,
+    isSpeakerMuted: Boolean,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = OpuixTheme.colors
+    // 2-tier Voice dock at bottom
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        // Upper centered 64dp white hairline-bordered Mic circle
+        Box(
+            modifier = Modifier
+                .size(64.dp)
+                .shadow(elevation = if (colors.isDark) 4.dp else 10.dp, shape = OpuixTheme.shapes.circle, ambientColor = colors.shadow, spotColor = colors.shadow)
+                .clip(OpuixTheme.shapes.circle)
+                .background(if (isMuted) colors.errorContainer else controlBg, OpuixTheme.shapes.circle)
+                .border(1.dp, if (isMuted) colors.error.copy(alpha = 0.4f) else controlBorder, OpuixTheme.shapes.circle)
+                .clickable(
+                    enabled = onMuteToggle != null,
+                    role = Role.Button,
+                    onClick = { onMuteToggle?.invoke() },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = if (isMuted) OpuixIcons.MicrophoneSlash else OpuixIcons.Microphone,
+                contentDescription = if (isMuted) "Unmute microphone" else "Mute microphone",
+                size = 26.dp,
+                tint = if (isMuted) colors.error else colors.textPrimary,
+            )
+        }
+
+        // Lower row: [ + | Model ] left and [ Speaker | Solid Close × ] right
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(OpuixTheme.shapes.circle)
+                        .background(controlBg, OpuixTheme.shapes.circle)
+                        .border(1.dp, controlBorder, OpuixTheme.shapes.circle)
+                        .clickable(
+                            enabled = onAttachClick != null,
+                            role = Role.Button,
+                            onClick = { onAttachClick?.invoke() },
+                        ),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    // Upper centered 64dp white hairline-bordered Mic circle
-                    Box(
+                    Icon(
+                        imageVector = OpuixIcons.Add,
+                        contentDescription = "Add",
+                        size = 20.dp,
+                        tint = colors.textPrimary,
+                    )
+                }
+                if (!modelLabel.isNullOrBlank()) {
+                    Row(
                         modifier = Modifier
-                            .size(64.dp)
-                            .shadow(elevation = if (colors.isDark) 4.dp else 10.dp, shape = OpuixTheme.shapes.circle, ambientColor = colors.shadow, spotColor = colors.shadow)
-                            .clip(OpuixTheme.shapes.circle)
-                            .background(if (isMuted) colors.errorContainer else controlBg, OpuixTheme.shapes.circle)
-                            .border(1.dp, if (isMuted) colors.error.copy(alpha = 0.4f) else controlBorder, OpuixTheme.shapes.circle)
+                            .height(48.dp)
+                            .clip(OpuixTheme.shapes.pill)
+                            .background(controlBg, OpuixTheme.shapes.pill)
+                            .border(1.dp, controlBorder, OpuixTheme.shapes.pill)
                             .clickable(
-                                enabled = onMuteToggle != null,
+                                enabled = onModelClick != null,
                                 role = Role.Button,
-                                onClick = { onMuteToggle?.invoke() },
-                            ),
-                        contentAlignment = Alignment.Center,
+                                onClick = { onModelClick?.invoke() },
+                            )
+                            .padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
+                        Text(
+                            text = modelLabel,
+                            style = OpuixTheme.typography.button,
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                        )
                         Icon(
-                            imageVector = if (isMuted) OpuixIcons.MicrophoneSlash else OpuixIcons.Microphone,
-                            contentDescription = if (isMuted) "Unmute microphone" else "Mute microphone",
-                            size = 26.dp,
-                            tint = if (isMuted) colors.error else colors.textPrimary,
+                            imageVector = OpuixIcons.CaretDown,
+                            contentDescription = null,
+                            size = 14.dp,
+                            tint = colors.textTertiary,
                         )
                     }
+                }
+            }
 
-                    // Lower row: [ + | Model ] left and [ Speaker | Solid Close × ] right
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(OpuixTheme.shapes.circle)
-                                    .background(controlBg, OpuixTheme.shapes.circle)
-                                    .border(1.dp, controlBorder, OpuixTheme.shapes.circle)
-                                    .clickable(
-                                        enabled = onAttachClick != null,
-                                        role = Role.Button,
-                                        onClick = { onAttachClick?.invoke() },
-                                    ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = OpuixIcons.Add,
-                                    contentDescription = "Add",
-                                    size = 20.dp,
-                                    tint = colors.textPrimary,
-                                )
-                            }
-                            if (!modelLabel.isNullOrBlank()) {
-                                Row(
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .clip(OpuixTheme.shapes.pill)
-                                        .background(controlBg, OpuixTheme.shapes.pill)
-                                        .border(1.dp, controlBorder, OpuixTheme.shapes.pill)
-                                        .clickable(
-                                            enabled = onModelClick != null,
-                                            role = Role.Button,
-                                            onClick = { onModelClick?.invoke() },
-                                        )
-                                        .padding(horizontal = 16.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Text(
-                                        text = modelLabel,
-                                        style = OpuixTheme.typography.button,
-                                        color = colors.textPrimary,
-                                        maxLines = 1,
-                                    )
-                                    Icon(
-                                        imageVector = OpuixIcons.CaretDown,
-                                        contentDescription = null,
-                                        size = 14.dp,
-                                        tint = colors.textTertiary,
-                                    )
-                                }
-                            }
-                        }
+            Spacer(Modifier.weight(1f))
 
-                        Spacer(Modifier.weight(1f))
-
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(OpuixTheme.shapes.circle)
-                                    .background(controlBg, OpuixTheme.shapes.circle)
-                                    .border(1.dp, controlBorder, OpuixTheme.shapes.circle)
-                                    .clickable(
-                                        enabled = onSpeakerToggle != null,
-                                        role = Role.Button,
-                                        onClick = { onSpeakerToggle?.invoke() },
-                                    ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = if (isSpeakerMuted) OpuixIcons.VolumeSlash else OpuixIcons.VolumeHigh,
-                                    contentDescription = if (isSpeakerMuted) "Unmute speaker" else "Mute speaker",
-                                    size = 20.dp,
-                                    tint = colors.textPrimary,
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(OpuixTheme.shapes.circle)
-                                    .background(colors.surfaceInverse, OpuixTheme.shapes.circle)
-                                    .clickable(role = Role.Button, onClick = onClose),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = OpuixIcons.Close,
-                                    contentDescription = "End voice mode",
-                                    size = 20.dp,
-                                    tint = colors.textOnInverse,
-                                )
-                            }
-                        }
-                    }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(OpuixTheme.shapes.circle)
+                        .background(controlBg, OpuixTheme.shapes.circle)
+                        .border(1.dp, controlBorder, OpuixTheme.shapes.circle)
+                        .clickable(
+                            enabled = onSpeakerToggle != null,
+                            role = Role.Button,
+                            onClick = { onSpeakerToggle?.invoke() },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (isSpeakerMuted) OpuixIcons.VolumeSlash else OpuixIcons.VolumeHigh,
+                        contentDescription = if (isSpeakerMuted) "Unmute speaker" else "Mute speaker",
+                        size = 20.dp,
+                        tint = colors.textPrimary,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(OpuixTheme.shapes.circle)
+                        .background(colors.surfaceInverse, OpuixTheme.shapes.circle)
+                        .clickable(role = Role.Button, onClick = onClose),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = OpuixIcons.Close,
+                        contentDescription = "End voice mode",
+                        size = 20.dp,
+                        tint = colors.textOnInverse,
+                    )
                 }
             }
         }

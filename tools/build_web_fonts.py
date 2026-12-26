@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
-"""Reproducible Opuix WebAssembly font asset builder.
+"""Reproducible Opuix WebAssembly font asset builder (.woff2 + variable axes).
 
-Generates static-instanced, UPM-aligned WebAssembly TrueType fonts into
-`opuix/src/wasmJsMain/resources/font/` without touching Android or Desktop
-bundled fonts.
+Generates compact WOFF2 WebAssembly fonts without touching Android or Desktop
+bundled fonts:
 
-- Latin UI Sans (`Inter`): 400, 500, 550, 650 + Italic 400, 550
-- Latin Mono (`JetBrains Mono`): 400, 600
-- Editorial Serif (`Newsreader` merged with `Noto Serif SC` at UPM=2000):
-  430, 550, Italic 430
-- Tier-1 Boot CJK UI Sans fallback (`Noto Sans SC` UI subset at wght=450)
-- Tier-2 Full GB2312 CJK Sans background fallback (`Noto Sans SC` at wght=450)
+In `opuix/src/wasmJsMain/resources/font/` (Tier-1 library bundle):
+- Variable Latin UI Sans (`Inter`): `opuix_web_sans_var.woff2`, `opuix_web_sans_italic_var.woff2`
+- Variable Latin Mono (`JetBrains Mono`): `opuix_web_mono_var.woff2`
+- Merged static Editorial Serif (`Newsreader` + `Noto Serif SC` at UPM-aligned scale):
+  `opuix_web_serif_430.woff2`, `opuix_web_serif_550.woff2`, Latin-only `opuix_web_serif_italic_430.woff2`
+- Tier-1 Boot CJK UI Sans fallback (`Noto Sans SC` UI subset at wght=450):
+  `opuix_web_cjk_sans_ui.woff2`
+
+In `gallery/src/wasmJsMain/resources/font/` (Tier-2 gallery-only optional fallback):
+- Tier-2 GB2312 Level-1 CJK Sans background fallback (`Noto Sans SC` at wght=450,
+  3,755 standard modern Chinese chars + CJK punctuation + UI CJK):
+  `opuix_web_cjk_sans_full.woff2`
 """
 
 from __future__ import annotations
@@ -34,6 +39,7 @@ from fontTools.varLib.instancer import instantiateVariableFont
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CACHE_DIR = REPO_ROOT / "build" / "font-sources"
 WASM_FONT_DIR = REPO_ROOT / "opuix" / "src" / "wasmJsMain" / "resources" / "font"
+GALLERY_WASM_FONT_DIR = REPO_ROOT / "gallery" / "src" / "wasmJsMain" / "resources" / "font"
 LICENSES_DIR = REPO_ROOT / "opuix" / "THIRD_PARTY_LICENSES"
 
 DEFAULT_LOCAL_PROXY = "http://127.0.0.1:7897"
@@ -97,7 +103,7 @@ def download_file(url: str, dest: Path, proxy: str | None) -> None:
         opener = urllib.request.build_opener(*handlers)
         req = urllib.request.Request(
             url,
-            headers={"User-Agent": "opuix-web-font-pipeline/1.0"},
+            headers={"User-Agent": "opuix-web-font-pipeline/2.0"},
         )
         try:
             label = f"via {candidate_proxy}" if candidate_proxy else "direct"
@@ -120,7 +126,7 @@ def download_file(url: str, dest: Path, proxy: str | None) -> None:
 
 def scan_kotlin_files() -> list[Path]:
     files: list[Path] = []
-    for base in ("opuix", "gallery"):
+    for base in ("opuix", "gallery", "androidApp"):
         root = REPO_ROOT / base
         if root.exists():
             files.extend(sorted(root.rglob("*.kt")))
@@ -151,9 +157,10 @@ def collect_ui_cjk_codepoints(kt_files: Iterable[Path]) -> set[int]:
     return {ord(ch) for ch in chars}
 
 
-def collect_gb2312_codepoints(ui_cjk_cps: set[int]) -> set[int]:
+def collect_gb2312_level1_codepoints(ui_cjk_cps: set[int]) -> set[int]:
+    """Collect GB2312 Level-1 (0xB0..0xD7, 3,755 standard modern Chinese chars) + CJK punctuation."""
     cps = set(ui_cjk_cps)
-    for b1 in range(0xB0, 0xF8):
+    for b1 in range(0xB0, 0xD8):
         for b2 in range(0xA1, 0xFF):
             try:
                 ch = bytes([b1, b2]).decode("gb2312")
@@ -179,6 +186,7 @@ def subset_ttfont(
     opts = Options()
     opts.layout_features = layout_features
     opts.hinting = hinting
+    opts.glyph_names = False
     opts.desubroutinize = desubroutinize
     if drop_tables:
         opts.drop_tables = list(opts.drop_tables) + list(drop_tables)
@@ -188,47 +196,49 @@ def subset_ttfont(
     return font
 
 
-def build_static_latin_fonts(latin_cps: set[int], out_dir: Path) -> None:
-    print("Building static Web Latin Sans (Inter) & Mono (JetBrains Mono) fonts...")
-    sans_specs = [
-        ("opuix_web_sans_400.ttf", "InterVariable.ttf", {"wght": 400, "opsz": 16}),
-        ("opuix_web_sans_500.ttf", "InterVariable.ttf", {"wght": 500, "opsz": 16}),
-        ("opuix_web_sans_550.ttf", "InterVariable.ttf", {"wght": 550, "opsz": 18}),
-        ("opuix_web_sans_650.ttf", "InterVariable.ttf", {"wght": 650, "opsz": 24}),
-        ("opuix_web_sans_italic_400.ttf", "InterVariable-Italic.ttf", {"wght": 400, "opsz": 16}),
-        ("opuix_web_sans_italic_550.ttf", "InterVariable-Italic.ttf", {"wght": 550, "opsz": 18}),
-    ]
-    sans_features = ["kern", "liga", "calt", "tnum", "ccmp", "mark", "mkmk"]
-    for out_name, src_name, axes in sans_specs:
-        sub = subset_ttfont(
-            CACHE_DIR / src_name,
-            unicodes=latin_cps,
-            layout_features=sans_features,
-            drop_tables=["DSIG"],
-            hinting=False,
-        )
-        inst = instantiateVariableFont(sub, axes, inplace=False)
-        dest = out_dir / out_name
-        inst.save(str(dest))
-        print(f"  [ok] {out_name}: {dest.stat().st_size:,} B (glyphs={len(inst.getGlyphOrder())})")
+def save_woff2(font: TTFont, dest: Path) -> None:
+    font.flavor = "woff2"
+    font.save(str(dest))
 
-    mono_specs = [
-        ("opuix_web_mono_400.ttf", "JetBrainsMono[wght].ttf", {"wght": 400}),
-        ("opuix_web_mono_600.ttf", "JetBrainsMono[wght].ttf", {"wght": 600}),
+
+def build_variable_latin_fonts(latin_cps: set[int], out_dir: Path) -> None:
+    print("Building variable WOFF2 Web Latin Sans (Inter) & Mono (JetBrains Mono) fonts...")
+    specs = [
+        (
+            "opuix_web_sans_var.woff2",
+            "InterVariable.ttf",
+            ["kern", "liga", "calt", "tnum", "ccmp", "mark", "mkmk"],
+        ),
+        (
+            "opuix_web_sans_italic_var.woff2",
+            "InterVariable-Italic.ttf",
+            ["kern", "liga", "calt", "tnum", "ccmp", "mark", "mkmk"],
+        ),
+        (
+            "opuix_web_mono_var.woff2",
+            "JetBrainsMono[wght].ttf",
+            ["calt", "tnum", "zero"],
+        ),
     ]
-    mono_features = ["calt", "tnum", "zero"]
-    for out_name, src_name, axes in mono_specs:
+    for out_name, src_name, features in specs:
         sub = subset_ttfont(
             CACHE_DIR / src_name,
             unicodes=latin_cps,
-            layout_features=mono_features,
+            layout_features=features,
             drop_tables=["DSIG"],
             hinting=False,
+            desubroutinize=True,
         )
-        inst = instantiateVariableFont(sub, axes, inplace=False)
+        assert "fvar" in sub and "gvar" in sub, f"{out_name} missing variable tables"
         dest = out_dir / out_name
-        inst.save(str(dest))
-        print(f"  [ok] {out_name}: {dest.stat().st_size:,} B (glyphs={len(inst.getGlyphOrder())})")
+        save_woff2(sub, dest)
+        verify = TTFont(str(dest))
+        assert verify.flavor == "woff2" and "fvar" in verify
+        axes = ", ".join(f"{a.axisTag}={a.minValue:g}..{a.maxValue:g}" for a in verify["fvar"].axes)
+        print(
+            f"  [ok] {out_name}: {dest.stat().st_size:,} B "
+            f"(glyphs={len(verify.getGlyphOrder())}, fvar: {axes})"
+        )
 
 
 def build_merged_editorial_serif_fonts(
@@ -237,14 +247,12 @@ def build_merged_editorial_serif_fonts(
     out_dir: Path,
     tmp_dir: Path,
 ) -> None:
-    print("Building UPM-aligned merged Web Editorial Serif (Newsreader + Noto Serif SC)...")
-    # Pre-subset NotoSerifSC variable TTF ONCE for fast multi-weight instantiation.
+    print("Building UPM-aligned merged WOFF2 Editorial Serif (Newsreader + Noto Serif SC)...")
     serif_specs = [
-        ("opuix_web_serif_430.ttf", "Newsreader[opsz,wght].ttf", {"wght": 430, "opsz": 20}, 455),
-        ("opuix_web_serif_550.ttf", "Newsreader[opsz,wght].ttf", {"wght": 550, "opsz": 28}, 565),
+        ("opuix_web_serif_430.woff2", "Newsreader[opsz,wght].ttf", {"wght": 430, "opsz": 20}, 455),
+        ("opuix_web_serif_550.woff2", "Newsreader[opsz,wght].ttf", {"wght": 550, "opsz": 28}, 565),
     ]
 
-    # Determine latin cmap from Newsreader Roman so CJK subset never collides.
     probe_nr = subset_ttfont(
         CACHE_DIR / "Newsreader[opsz,wght].ttf",
         unicodes=latin_cps,
@@ -277,21 +285,22 @@ def build_merged_editorial_serif_fonts(
         nr_inst = instantiateVariableFont(nr_sub, nr_axes, inplace=False)
         target_upm = nr_inst["head"].unitsPerEm
 
-        nr_tmp = tmp_dir / f"nr_{out_name}"
+        nr_tmp = tmp_dir / f"nr_{out_name}.ttf"
         nr_inst.save(str(nr_tmp))
 
         cjk_tt = TTFont(str(cjk_var_subset_path))
         cjk_inst = instantiateVariableFont(cjk_tt, {"wght": cjk_wght}, inplace=False)
         scale_upem(cjk_inst, target_upm)
-        cjk_tmp = tmp_dir / f"cjk_{out_name}"
+        cjk_tmp = tmp_dir / f"cjk_{out_name}.ttf"
         cjk_inst.save(str(cjk_tmp))
 
         merged = Merger().merge([str(nr_tmp), str(cjk_tmp)])
         dest = out_dir / out_name
-        merged.save(str(dest))
+        save_woff2(merged, dest)
 
         verify = TTFont(str(dest))
         cmap = verify.getBestCmap()
+        assert verify.flavor == "woff2"
         assert 0x41 in cmap, f"{out_name} missing 'A'"
         assert 0x665A in cmap, f"{out_name} missing CJK '晚' (U+665A)"
         print(
@@ -299,7 +308,6 @@ def build_merged_editorial_serif_fonts(
             f"(UPM={verify['head'].unitsPerEm}, cmap={len(cmap)})"
         )
 
-    # Keep italic editorial serif Latin-only (~40 KB) to minimize Tier-1 boot transfer.
     nr_it_sub = subset_ttfont(
         CACHE_DIR / "Newsreader-Italic[opsz,wght].ttf",
         unicodes=latin_cps,
@@ -308,21 +316,26 @@ def build_merged_editorial_serif_fonts(
         hinting=False,
     )
     nr_it_inst = instantiateVariableFont(nr_it_sub, {"wght": 430, "opsz": 18}, inplace=False)
-    it_dest = out_dir / "opuix_web_serif_italic_430.ttf"
-    nr_it_inst.save(str(it_dest))
+    it_dest = out_dir / "opuix_web_serif_italic_430.woff2"
+    save_woff2(nr_it_inst, it_dest)
     it_verify = TTFont(str(it_dest))
-    assert 0x41 in it_verify.getBestCmap(), "opuix_web_serif_italic_430.ttf missing 'A'"
+    assert it_verify.flavor == "woff2"
+    assert 0x41 in it_verify.getBestCmap(), "opuix_web_serif_italic_430.woff2 missing 'A'"
     print(
         f"  [ok] {it_dest.name}: {it_dest.stat().st_size:,} B "
         f"(UPM={it_verify['head'].unitsPerEm}, cmap={len(it_verify.getBestCmap())}, latin-only)"
     )
 
 
-def build_cjk_sans_fallbacks(ui_cjk_cps: set[int], out_dir: Path) -> None:
-    print("Building Web CJK UI Sans fallbacks (Noto Sans SC Tier-1 UI + Tier-2 GB2312)...")
+def build_cjk_sans_fallbacks(
+    ui_cjk_cps: set[int],
+    tier1_out_dir: Path,
+    tier2_out_dir: Path,
+) -> None:
+    print("Building WOFF2 CJK UI Sans fallbacks (Tier-1 UI in :opuix + Tier-2 GB2312 L1 in :gallery)...")
     src = CACHE_DIR / "NotoSansSC[wght].ttf"
 
-    # Tier 1: compact UI subset loaded before Frame 1
+    # Tier 1: compact UI subset loaded before Frame 1 (shipped with :opuix)
     ui_sub = subset_ttfont(
         src,
         unicodes=ui_cjk_cps,
@@ -332,14 +345,19 @@ def build_cjk_sans_fallbacks(ui_cjk_cps: set[int], out_dir: Path) -> None:
         desubroutinize=True,
     )
     ui_inst = instantiateVariableFont(ui_sub, {"wght": 450}, inplace=False)
-    ui_dest = out_dir / "opuix_web_cjk_sans_ui.ttf"
-    ui_inst.save(str(ui_dest))
+    ui_dest = tier1_out_dir / "opuix_web_cjk_sans_ui.woff2"
+    save_woff2(ui_inst, ui_dest)
     ui_cmap = TTFont(str(ui_dest)).getBestCmap()
-    assert 0x665A in ui_cmap, "opuix_web_cjk_sans_ui.ttf missing U+665A"
-    print(f"  [ok] {ui_dest.name}: {ui_dest.stat().st_size:,} B (cmap={len(ui_cmap)})")
+    assert 0x665A in ui_cmap, "opuix_web_cjk_sans_ui.woff2 missing U+665A"
+    print(f"  [ok] {ui_dest.relative_to(REPO_ROOT)}: {ui_dest.stat().st_size:,} B (cmap={len(ui_cmap)})")
 
-    # Tier 2: full GB2312 Level-1 + Level-2 background fallback
-    full_cps = collect_gb2312_codepoints(ui_cjk_cps)
+    # Tier 2: GB2312 Level-1 (0xB0..0xD7, 3,755 standard modern Chinese chars + CJK punctuation)
+    # Kept strictly in :gallery so :opuix Maven/klib artifacts stay lean.
+    tier2_out_dir.mkdir(parents=True, exist_ok=True)
+    for stale in list(tier2_out_dir.glob("*.ttf")) + list(tier2_out_dir.glob("*.woff2")):
+        stale.unlink()
+
+    full_cps = collect_gb2312_level1_codepoints(ui_cjk_cps)
     full_sub = subset_ttfont(
         src,
         unicodes=full_cps,
@@ -349,15 +367,15 @@ def build_cjk_sans_fallbacks(ui_cjk_cps: set[int], out_dir: Path) -> None:
         desubroutinize=True,
     )
     full_inst = instantiateVariableFont(full_sub, {"wght": 450}, inplace=False)
-    full_dest = out_dir / "opuix_web_cjk_sans_full.ttf"
-    full_inst.save(str(full_dest))
+    full_dest = tier2_out_dir / "opuix_web_cjk_sans_full.woff2"
+    save_woff2(full_inst, full_dest)
     full_cmap = TTFont(str(full_dest)).getBestCmap()
-    assert len(full_cmap) >= 6500, f"Expected >=6500 CJK glyphs, got {len(full_cmap)}"
-    print(f"  [ok] {full_dest.name}: {full_dest.stat().st_size:,} B (cmap={len(full_cmap)})")
+    assert len(full_cmap) >= 3800, f"Expected >=3800 GB2312 L1+UI CJK glyphs, got {len(full_cmap)}"
+    print(f"  [ok] {full_dest.relative_to(REPO_ROOT)}: {full_dest.stat().st_size:,} B (cmap={len(full_cmap)})")
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Build Opuix WebAssembly font bundle.")
+    parser = argparse.ArgumentParser(description="Build Opuix WebAssembly WOFF2 font bundle.")
     parser.add_argument("--proxy", default=None, help="Optional HTTP/HTTPS proxy URL")
     args = parser.parse_args()
 
@@ -376,25 +394,22 @@ def main() -> None:
     print(f"Scanned {len(kt_files)} Kotlin files: {len(latin_cps)} Latin/symbol cps, {len(ui_cjk_cps)} UI CJK cps")
 
     WASM_FONT_DIR.mkdir(parents=True, exist_ok=True)
-    for stale in WASM_FONT_DIR.glob("*.ttf"):
+    for stale in list(WASM_FONT_DIR.glob("*.ttf")) + list(WASM_FONT_DIR.glob("*.woff2")):
         stale.unlink()
 
     with tempfile.TemporaryDirectory() as td:
         tmp_dir = Path(td)
-        build_static_latin_fonts(latin_cps, WASM_FONT_DIR)
+        build_variable_latin_fonts(latin_cps, WASM_FONT_DIR)
         build_merged_editorial_serif_fonts(latin_cps, ui_cjk_cps, WASM_FONT_DIR, tmp_dir)
-        build_cjk_sans_fallbacks(ui_cjk_cps, WASM_FONT_DIR)
+        build_cjk_sans_fallbacks(ui_cjk_cps, WASM_FONT_DIR, GALLERY_WASM_FONT_DIR)
 
-    total_tier1 = sum(
-        p.stat().st_size
-        for p in WASM_FONT_DIR.glob("*.ttf")
-        if p.name != "opuix_web_cjk_sans_full.ttf"
-    )
-    full_size = (WASM_FONT_DIR / "opuix_web_cjk_sans_full.ttf").stat().st_size
+    tier1_files = sorted(WASM_FONT_DIR.glob("*.woff2"))
+    total_tier1 = sum(p.stat().st_size for p in tier1_files)
+    full_size = (GALLERY_WASM_FONT_DIR / "opuix_web_cjk_sans_full.woff2").stat().st_size
     print(
-        f"\nWeb font bundle ready in {WASM_FONT_DIR}:\n"
-        f"  Tier-1 boot fonts (12 files): {total_tier1 / 1024:.1f} KB raw\n"
-        f"  Tier-2 GB2312 fallback (1 file): {full_size / 1024:.1f} KB raw"
+        f"\nWeb WOFF2 font bundle ready:\n"
+        f"  Tier-1 (:opuix, {len(tier1_files)} files): {total_tier1 / 1024:.1f} KB raw ({total_tier1:,} B)\n"
+        f"  Tier-2 (:gallery GB2312 L1, 1 file): {full_size / 1024:.1f} KB raw ({full_size:,} B)"
     )
 
 

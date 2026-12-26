@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 rootProject.name = "opuix"
 include(":opuix")
 include(":gallery")
+include(":androidApp")

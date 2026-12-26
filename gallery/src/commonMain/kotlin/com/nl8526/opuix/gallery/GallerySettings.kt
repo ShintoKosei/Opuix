@@ -289,229 +289,288 @@ internal fun SettingsPage(
                 .padding(bottom = if (isMasterPane) 24.dp else 40.dp),
             contentAlignment = Alignment.TopCenter,
         ) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = 560.dp)
-                .fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(OpuixTheme.spacing.segmentedSectionGap),
-        ) {
-            // Card 1: Profile card (pure-white, borderless, airy)
-            Card(
-                bordered = false,
-                color = colors.surface,
-                shape = OpuixTheme.shapes.segmentedSingle,
-                padding = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    OpuixBrandMark(
-                        size = 44.dp,
-                        contentDescription = s.cdOpuixMark,
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = s.settingsProfileTitle,
-                            style = OpuixTheme.typography.bodyLarge.copy(fontWeight = OpuixFontWeights.Emphasized),
-                            color = colors.textPrimary,
-                        )
-                        Text(
-                            text = s.settingsProfileSubtitle,
-                            style = OpuixTheme.typography.bodySmall,
-                            color = colors.textSecondary,
-                        )
-                    }
-                }
-            }
+            SettingsHubCards(
+                language = language,
+                languageOptions = languageOptions,
+                onLanguageChange = onLanguageChange,
+                onOpenShowcaseHub = onOpenShowcaseHub,
+                onOpenAppearance = onOpenAppearance,
+                onOpenCapabilities = onOpenCapabilities,
+                onOpenNavigation = onOpenNavigation,
+                onOpenOverlays = onOpenOverlays,
+                onOpenAbout = onOpenAbout,
+                onReset = onReset,
+                isMasterPane = isMasterPane,
+                activeSubRoute = activeSubRoute,
+            )
+        }
+        }
 
-            // Card 2: Showcase Promo card
-            Card(
-                bordered = false,
-                color = colors.surface,
-                shape = OpuixTheme.shapes.segmentedSingle,
-                padding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
+        SettingsInfoMenuAndPolicySheet(
+            infoMenuOpen = infoMenuOpen,
+            onInfoMenuDismiss = { infoMenuOpen = false },
+            infoMenuOptions = infoMenuOptions,
+            policySheetKind = policySheetKind,
+            onPolicySheetKindChange = { policySheetKind = it },
+            onOpenLicenses = onOpenLicenses,
+            onOpenAbout = onOpenAbout,
+            onOpenTypographyShowcase = onOpenTypographyShowcase,
+            menuModifier = Modifier
+                .align(Alignment.TopEnd)
+                .then(if (isMasterPane) Modifier else Modifier.statusBarsPadding())
+                .padding(top = 56.dp, end = 16.dp),
+        )
+    }
+}
+
+@Composable
+private fun SettingsHubCards(
+    language: GalleryLanguage,
+    languageOptions: List<DropdownOption>,
+    onLanguageChange: (GalleryLanguage) -> Unit,
+    onOpenShowcaseHub: () -> Unit,
+    onOpenAppearance: () -> Unit,
+    onOpenCapabilities: () -> Unit,
+    onOpenNavigation: () -> Unit,
+    onOpenOverlays: () -> Unit,
+    onOpenAbout: () -> Unit,
+    onReset: () -> Unit,
+    isMasterPane: Boolean,
+    activeSubRoute: GalleryRoute?,
+) {
+    val colors = OpuixTheme.colors
+    val s = LocalGalleryStrings.current
+    Column(
+        modifier = Modifier
+            .widthIn(max = 560.dp)
+            .fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(OpuixTheme.spacing.segmentedSectionGap),
+    ) {
+        // Card 1: Profile card (pure-white, borderless, airy)
+        Card(
+            bordered = false,
+            color = colors.surface,
+            shape = OpuixTheme.shapes.segmentedSingle,
+            padding = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OpuixBrandMark(
+                    size = 44.dp,
+                    contentDescription = s.cdOpuixMark,
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = s.settingsPromoTitle,
+                        text = s.settingsProfileTitle,
                         style = OpuixTheme.typography.bodyLarge.copy(fontWeight = OpuixFontWeights.Emphasized),
                         color = colors.textPrimary,
                     )
                     Text(
-                        text = s.settingsPromoSubtitle,
-                        style = OpuixTheme.typography.bodyMedium,
+                        text = s.settingsProfileSubtitle,
+                        style = OpuixTheme.typography.bodySmall,
                         color = colors.textSecondary,
                     )
-                    Spacer(Modifier.height(6.dp))
-                    Button(
-                        text = s.settingsPromoCta,
-                        onClick = onOpenShowcaseHub,
-                        variant = ButtonVariant.Primary,
-                        size = ButtonSize.Compact,
-                    )
                 }
             }
-
-            // Group 1: Clean 2-row card (Appearance / Language)
-            SegmentedCardGroup {
-                SuperArrow(
-                    title = s.settingsAppearanceShort,
-                    leadingIcon = OpuixIcons.Palette,
-                    onClick = onOpenAppearance,
-                    position = SegmentedItemPosition.First,
-                    modifier = Modifier.masterPaneRowHighlight(
-                        active = isMasterPane && (activeSubRoute == GalleryRoute.SettingsAppearance || activeSubRoute == GalleryRoute.Settings),
-                        position = SegmentedItemPosition.First,
-                    ),
-                )
-                SuperDropdown(
-                    title = s.settingsLanguageShort,
-                    leadingIcon = OpuixIcons.Translate,
-                    options = languageOptions,
-                    selectedIndex = language.ordinal,
-                    onSelectedIndexChange = { idx ->
-                        onLanguageChange(GalleryLanguage.entries.getOrElse(idx) { GalleryLanguage.System })
-                    },
-                    position = SegmentedItemPosition.Last,
-                )
-            }
-
-            // Group 2: Clean 4-row card (zero subtitle clutter, crisp textPrimary icons)
-            SegmentedCardGroup {
-                SuperArrow(
-                    title = s.settingsCapabilitiesTitle,
-                    leadingIcon = OpuixIcons.Briefcase,
-                    onClick = onOpenCapabilities,
-                    position = SegmentedItemPosition.First,
-                    modifier = Modifier.masterPaneRowHighlight(
-                        active = isMasterPane && activeSubRoute == GalleryRoute.SettingsCapabilities,
-                        position = SegmentedItemPosition.First,
-                    ),
-                )
-                SuperArrow(
-                    title = s.settingsNavMotionTitle,
-                    leadingIcon = OpuixIcons.Sliders,
-                    onClick = onOpenNavigation,
-                    position = SegmentedItemPosition.Middle,
-                    modifier = Modifier.masterPaneRowHighlight(
-                        active = isMasterPane && activeSubRoute == GalleryRoute.SettingsNavigation,
-                        position = SegmentedItemPosition.Middle,
-                    ),
-                )
-                SuperArrow(
-                    title = s.settingsOverlaysTitle,
-                    leadingIcon = OpuixIcons.Bell,
-                    onClick = onOpenOverlays,
-                    position = SegmentedItemPosition.Middle,
-                    modifier = Modifier.masterPaneRowHighlight(
-                        active = isMasterPane && activeSubRoute == GalleryRoute.SettingsOverlays,
-                        position = SegmentedItemPosition.Middle,
-                    ),
-                )
-                SuperArrow(
-                    title = s.aboutLicensesTitle,
-                    leadingIcon = OpuixIcons.InfoCircle,
-                    onClick = onOpenAbout,
-                    position = SegmentedItemPosition.Last,
-                    modifier = Modifier.masterPaneRowHighlight(
-                        active = isMasterPane && (activeSubRoute == GalleryRoute.SettingsAbout || activeSubRoute == GalleryRoute.SettingsLicenses),
-                        position = SegmentedItemPosition.Last,
-                    ),
-                )
-            }
-
-            // Group 3: Destructive reset
-            SegmentedCardGroup {
-                SuperArrow(
-                    title = s.resetDemoTitle,
-                    leadingIcon = OpuixIcons.SignOut,
-                    destructive = true,
-                    onClick = onReset,
-                    position = SegmentedItemPosition.Single,
-                )
-            }
-        }
-        }
         }
 
-        // Top-right anchored (i) version & info popover menu
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .then(if (isMasterPane) Modifier else Modifier.statusBarsPadding())
-                .padding(top = 56.dp, end = 16.dp),
+        // Card 2: Showcase Promo card
+        Card(
+            bordered = false,
+            color = colors.surface,
+            shape = OpuixTheme.shapes.segmentedSingle,
+            padding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
         ) {
-            DropdownMenu(
-                expanded = infoMenuOpen,
-                onDismissRequest = { infoMenuOpen = false },
-                options = infoMenuOptions,
-                alignment = Alignment.TopEnd,
-                transformOrigin = TransformOrigin(1f, 0f),
-                minWidth = 264.dp,
-                maxWidth = 288.dp,
-                onOptionSelected = { idx ->
-                    when (idx) {
-                        0 -> Unit
-                        1 -> policySheetKind = 0
-                        2 -> policySheetKind = 1
-                        3 -> policySheetKind = 2
-                        4 -> onOpenLicenses()
-                        5 -> onOpenAbout()
-                    }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = s.settingsPromoTitle,
+                    style = OpuixTheme.typography.bodyLarge.copy(fontWeight = OpuixFontWeights.Emphasized),
+                    color = colors.textPrimary,
+                )
+                Text(
+                    text = s.settingsPromoSubtitle,
+                    style = OpuixTheme.typography.bodyMedium,
+                    color = colors.textSecondary,
+                )
+                Spacer(Modifier.height(6.dp))
+                Button(
+                    text = s.settingsPromoCta,
+                    onClick = onOpenShowcaseHub,
+                    variant = ButtonVariant.Primary,
+                    size = ButtonSize.Compact,
+                )
+            }
+        }
+
+        // Group 1: Clean 2-row card (Appearance / Language)
+        SegmentedCardGroup {
+            SuperArrow(
+                title = s.settingsAppearanceShort,
+                leadingIcon = OpuixIcons.Palette,
+                onClick = onOpenAppearance,
+                position = SegmentedItemPosition.First,
+                modifier = Modifier.masterPaneRowHighlight(
+                    active = isMasterPane && (activeSubRoute == GalleryRoute.SettingsAppearance || activeSubRoute == GalleryRoute.Settings),
+                    position = SegmentedItemPosition.First,
+                ),
+            )
+            SuperDropdown(
+                title = s.settingsLanguageShort,
+                leadingIcon = OpuixIcons.Translate,
+                options = languageOptions,
+                selectedIndex = language.ordinal,
+                onSelectedIndexChange = { idx ->
+                    onLanguageChange(GalleryLanguage.entries.getOrElse(idx) { GalleryLanguage.System })
                 },
+                position = SegmentedItemPosition.Last,
             )
         }
 
-        var displayedPolicyKind by remember { mutableStateOf<Int?>(null) }
-        if (policySheetKind != null) {
-            displayedPolicyKind = policySheetKind
-        }
-        val activePolicy = displayedPolicyKind
-        val policyTitle = when (activePolicy) {
-            0 -> s.settingsInfoGuidelines
-            1 -> s.settingsInfoTerms
-            2 -> s.settingsInfoPrivacy
-            else -> ""
-        }
-        val policyBody = when (activePolicy) {
-            0 -> s.policyGuidelinesBody
-            1 -> s.policyTermsBody
-            2 -> s.policyPrivacyBody
-            else -> ""
-        }
-        SuperBottomSheet(
-            visible = policySheetKind != null,
-            onDismissRequest = { policySheetKind = null },
-            title = policyTitle,
-            scrollableContent = true,
-            primaryActionText = when (activePolicy) {
-                0 -> s.openTypographyLab
-                1 -> s.settingsInfoLicenses
-                else -> s.doneBtn
-            },
-            onPrimaryAction = {
-                val kind = policySheetKind
-                policySheetKind = null
-                when (kind) {
-                    0 -> onOpenTypographyShowcase()
-                    1 -> onOpenLicenses()
-                    else -> Unit
-                }
-            },
-            secondaryActionText = if (activePolicy == 0 || activePolicy == 1) s.closeBtn else null,
-            onExitComplete = {
-                if (policySheetKind == null) {
-                    displayedPolicyKind = null
-                }
-            },
-        ) {
-            Text(
-                text = policyBody,
-                style = OpuixTheme.typography.bodyMedium,
-                color = colors.textSecondary,
+        // Group 2: Clean 4-row card (zero subtitle clutter, crisp textPrimary icons)
+        SegmentedCardGroup {
+            SuperArrow(
+                title = s.settingsCapabilitiesTitle,
+                leadingIcon = OpuixIcons.Briefcase,
+                onClick = onOpenCapabilities,
+                position = SegmentedItemPosition.First,
+                modifier = Modifier.masterPaneRowHighlight(
+                    active = isMasterPane && activeSubRoute == GalleryRoute.SettingsCapabilities,
+                    position = SegmentedItemPosition.First,
+                ),
+            )
+            SuperArrow(
+                title = s.settingsNavMotionTitle,
+                leadingIcon = OpuixIcons.Sliders,
+                onClick = onOpenNavigation,
+                position = SegmentedItemPosition.Middle,
+                modifier = Modifier.masterPaneRowHighlight(
+                    active = isMasterPane && activeSubRoute == GalleryRoute.SettingsNavigation,
+                    position = SegmentedItemPosition.Middle,
+                ),
+            )
+            SuperArrow(
+                title = s.settingsOverlaysTitle,
+                leadingIcon = OpuixIcons.Bell,
+                onClick = onOpenOverlays,
+                position = SegmentedItemPosition.Middle,
+                modifier = Modifier.masterPaneRowHighlight(
+                    active = isMasterPane && activeSubRoute == GalleryRoute.SettingsOverlays,
+                    position = SegmentedItemPosition.Middle,
+                ),
+            )
+            SuperArrow(
+                title = s.aboutLicensesTitle,
+                leadingIcon = OpuixIcons.InfoCircle,
+                onClick = onOpenAbout,
+                position = SegmentedItemPosition.Last,
+                modifier = Modifier.masterPaneRowHighlight(
+                    active = isMasterPane && (activeSubRoute == GalleryRoute.SettingsAbout || activeSubRoute == GalleryRoute.SettingsLicenses),
+                    position = SegmentedItemPosition.Last,
+                ),
             )
         }
+
+        // Group 3: Destructive reset
+        SegmentedCardGroup {
+            SuperArrow(
+                title = s.resetDemoTitle,
+                leadingIcon = OpuixIcons.SignOut,
+                destructive = true,
+                onClick = onReset,
+                position = SegmentedItemPosition.Single,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsInfoMenuAndPolicySheet(
+    infoMenuOpen: Boolean,
+    onInfoMenuDismiss: () -> Unit,
+    infoMenuOptions: List<DropdownOption>,
+    policySheetKind: Int?,
+    onPolicySheetKindChange: (Int?) -> Unit,
+    onOpenLicenses: () -> Unit,
+    onOpenAbout: () -> Unit,
+    onOpenTypographyShowcase: () -> Unit,
+    menuModifier: Modifier = Modifier,
+) {
+    val colors = OpuixTheme.colors
+    val s = LocalGalleryStrings.current
+
+    // Top-right anchored (i) version & info popover menu
+    Box(modifier = menuModifier) {
+        DropdownMenu(
+            expanded = infoMenuOpen,
+            onDismissRequest = onInfoMenuDismiss,
+            options = infoMenuOptions,
+            alignment = Alignment.TopEnd,
+            transformOrigin = TransformOrigin(1f, 0f),
+            minWidth = 264.dp,
+            maxWidth = 288.dp,
+            onOptionSelected = { idx ->
+                when (idx) {
+                    0 -> Unit
+                    1 -> onPolicySheetKindChange(0)
+                    2 -> onPolicySheetKindChange(1)
+                    3 -> onPolicySheetKindChange(2)
+                    4 -> onOpenLicenses()
+                    5 -> onOpenAbout()
+                }
+            },
+        )
+    }
+
+    var displayedPolicyKind by remember { mutableStateOf<Int?>(null) }
+    if (policySheetKind != null) {
+        displayedPolicyKind = policySheetKind
+    }
+    val activePolicy = displayedPolicyKind
+    val policyTitle = when (activePolicy) {
+        0 -> s.settingsInfoGuidelines
+        1 -> s.settingsInfoTerms
+        2 -> s.settingsInfoPrivacy
+        else -> ""
+    }
+    val policyBody = when (activePolicy) {
+        0 -> s.policyGuidelinesBody
+        1 -> s.policyTermsBody
+        2 -> s.policyPrivacyBody
+        else -> ""
+    }
+    SuperBottomSheet(
+        visible = policySheetKind != null,
+        onDismissRequest = { onPolicySheetKindChange(null) },
+        title = policyTitle,
+        scrollableContent = true,
+        primaryActionText = when (activePolicy) {
+            0 -> s.openTypographyLab
+            1 -> s.settingsInfoLicenses
+            else -> s.doneBtn
+        },
+        onPrimaryAction = {
+            val kind = policySheetKind
+            onPolicySheetKindChange(null)
+            when (kind) {
+                0 -> onOpenTypographyShowcase()
+                1 -> onOpenLicenses()
+                else -> Unit
+            }
+        },
+        secondaryActionText = if (activePolicy == 0 || activePolicy == 1) s.closeBtn else null,
+        onExitComplete = {
+            if (policySheetKind == null) {
+                displayedPolicyKind = null
+            }
+        },
+    ) {
+        Text(
+            text = policyBody,
+            style = OpuixTheme.typography.bodyMedium,
+            color = colors.textSecondary,
+        )
     }
 }
 
@@ -554,40 +613,6 @@ internal fun SettingsAppearancePage(
     val previewGreetingPool = remember(s) { s.contextualGreetings() }
     var previewGreetingIdx by remember(s) { mutableIntStateOf(pickNextRandomGreeting(s, -1)) }
     val previewGreeting = previewGreetingPool[previewGreetingIdx.coerceIn(0, previewGreetingPool.lastIndex)]
-    var scaleDraft by remember { mutableFloatStateOf(globalUiScale) }
-    LaunchedEffect(globalUiScale) {
-        scaleDraft = globalUiScale
-    }
-    val keyColorOptions = remember(s, wallpaperColorSupported) {
-        buildList {
-            if (wallpaperColorSupported) {
-                add(DropdownOption(s.monetSystemWallpaper))
-            }
-            OpuixPresetKeyColors.forEach { (name, _) ->
-                add(DropdownOption(name))
-            }
-        }
-    }
-    val paletteStyleOptions = remember {
-        OpuixPaletteStyle.entries.map { DropdownOption(it.name) }
-    }
-    val spec2025Supported = monetPaletteStyle.supportsSpec2025()
-    val colorSpecOptions = remember(spec2025Supported) {
-        if (spec2025Supported) {
-            OpuixColorSpec.entries.map { DropdownOption(it.name) }
-        } else {
-            listOf(DropdownOption(OpuixColorSpec.Spec2021.name))
-        }
-    }
-    val aospStyleOptions = remember(s) {
-        listOf(
-            DropdownOption(s.aospStyleInwardShrink),
-            DropdownOption(s.aospStyleCrossActivity),
-            DropdownOption(s.aospStyleSharedAxisSlide),
-            DropdownOption(s.aospStyleSharedAxisZ),
-            DropdownOption(s.aospStyleBottomUpModal),
-        )
-    }
     val languageOptions = remember(s) {
         listOf(
             DropdownOption(s.langSystem),
@@ -644,275 +669,374 @@ internal fun SettingsAppearancePage(
                     .fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(OpuixTheme.spacing.segmentedSectionGap),
             ) {
-            Card(
-                bordered = false,
-                color = colors.surface,
-                shape = OpuixTheme.shapes.segmentedSingle,
-                padding = PaddingValues(20.dp),
-                onClick = { previewGreetingIdx = pickNextRandomGreeting(s, previewGreetingIdx) },
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(s.livePreviewLabel, style = OpuixTheme.typography.bodySmall, color = colors.textTertiary)
-                    Tag(if (colors.isDark) s.darkTag else s.lightTag, tone = StatusTone.Info)
-                }
-                Spacer(Modifier.height(10.dp))
-                AnimatedContent(
-                    targetState = previewGreeting,
-                    transitionSpec = {
-                        (
-                            fadeIn(tween(200)) +
-                                scaleIn(tween(200), initialScale = 0.96f)
-                            ) togetherWith fadeOut(tween(130))
-                    },
-                    label = "appearanceGreetingPreview",
-                ) { text ->
-                    Text(
-                        text = text,
-                        style = OpuixTheme.typography.displaySerif.copy(fontSize = 26.sp, lineHeight = 34.sp),
-                        color = colors.textPrimary,
-                    )
-                }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = s.appearancePreviewBody,
-                    style = if (responseFont == 1) {
-                        OpuixTheme.typography.serifBody
-                    } else {
-                        OpuixTheme.typography.bodyMedium
-                    },
-                    color = colors.textSecondary,
-                )
-            }
-
-            SegmentedCardGroup(title = s.themeSection) {
-                ColorModeSelector(
-                    selectedMode = colorMode,
-                    title = s.colorModeTitle,
-                    onModeSelected = { onColorModeChange(it, null) },
-                    onModeSelectedWithOrigin = { mode, origin -> onColorModeChange(mode, origin) },
-                    position = SegmentedItemPosition.First,
-                )
-                SuperSwitch(
-                    title = s.highContrastTitle,
-                    summary = s.highContrastSummary,
-                    checked = highContrast,
-                    onCheckedChange = onHighContrastChange,
-                    position = SegmentedItemPosition.Last,
-                )
-            }
-
-            SegmentedCardGroup(title = s.monetSectionTitle) {
-                SuperSwitch(
-                    title = s.monetDynamicColorTitle,
-                    checked = monetEnabled,
-                    onCheckedChange = onMonetEnabledChange,
-                    position = if (monetEnabled) SegmentedItemPosition.First else SegmentedItemPosition.Single,
-                )
-                AnimatedVisibility(
-                    visible = monetEnabled,
-                    enter = expandVertically(
-                        animationSpec = tween(240, easing = OpuixMotion.EaseEmphasizedDecelerate),
-                        expandFrom = Alignment.Top,
-                    ) + fadeIn(tween(180)),
-                    exit = shrinkVertically(
-                        animationSpec = tween(200, easing = OpuixMotion.EaseEmphasizedDecelerate),
-                        shrinkTowards = Alignment.Top,
-                    ) + fadeOut(tween(130)),
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(OpuixTheme.spacing.segmentedRowGap)) {
-                        SuperDropdown(
-                            title = s.monetKeyColorTitle,
-                            options = keyColorOptions,
-                            selectedIndex = monetKeyIndex.coerceIn(0, keyColorOptions.lastIndex),
-                            onSelectedIndexChange = onMonetKeyIndexChange,
-                            position = SegmentedItemPosition.Middle,
-                            showValueRight = true,
-                        )
-                        SuperDropdown(
-                            title = s.monetPaletteStyleTitle,
-                            options = paletteStyleOptions,
-                            selectedIndex = monetPaletteStyle.ordinal,
-                            onSelectedIndexChange = { idx ->
-                                onMonetPaletteStyleChange(
-                                    OpuixPaletteStyle.entries.getOrElse(idx) { OpuixPaletteStyle.TonalSpot },
-                                )
-                            },
-                            position = SegmentedItemPosition.Middle,
-                            showValueRight = true,
-                        )
-                        SuperDropdown(
-                            title = s.monetColorSpecTitle,
-                            options = colorSpecOptions,
-                            selectedIndex = if (spec2025Supported) monetColorSpec.ordinal else 0,
-                            onSelectedIndexChange = { idx ->
-                                if (spec2025Supported) {
-                                    onMonetColorSpecChange(
-                                        OpuixColorSpec.entries.getOrElse(idx) { OpuixColorSpec.Spec2021 },
-                                    )
-                                }
-                            },
-                            enabled = spec2025Supported,
-                            position = SegmentedItemPosition.Last,
-                            showValueRight = true,
-                        )
-                    }
-                }
-            }
-
-            SegmentedCardGroup(title = s.globalScaleSection) {
                 Card(
                     bordered = false,
                     color = colors.surface,
                     shape = OpuixTheme.shapes.segmentedSingle,
-                    padding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
+                    padding = PaddingValues(20.dp),
+                    onClick = { previewGreetingIdx = pickNextRandomGreeting(s, previewGreetingIdx) },
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = s.globalScaleTitle,
-                                style = OpuixTheme.typography.bodyLarge.copy(fontSize = 16.sp),
-                                color = colors.textPrimary,
-                            )
-                            Text(
-                                text = s.globalScaleHint,
-                                style = OpuixTheme.typography.bodySmall,
-                                color = colors.textTertiary,
-                            )
-                        }
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "${(scaleDraft * 100f).roundToInt()}%",
-                                style = OpuixTheme.typography.numeric.copy(
-                                    fontSize = 14.sp,
-                                    fontWeight = OpuixFontWeights.Emphasized,
-                                ),
-                                color = colors.accent,
-                            )
-                            if ((globalUiScale * 100f).roundToInt() != 100) {
-                                Text(
-                                    text = s.globalScaleReset,
-                                    style = OpuixTheme.typography.bodySmall.copy(
-                                        fontWeight = OpuixFontWeights.Medium,
-                                    ),
-                                    color = colors.interactive,
-                                    modifier = Modifier
-                                        .clip(OpuixTheme.shapes.pill)
-                                        .clickable {
-                                            scaleDraft = 1.0f
-                                            onGlobalUiScaleChange(1.0f)
-                                        }
-                                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                                )
-                            }
-                        }
+                        Text(s.livePreviewLabel, style = OpuixTheme.typography.bodySmall, color = colors.textTertiary)
+                        Tag(if (colors.isDark) s.darkTag else s.lightTag, tone = StatusTone.Info)
                     }
                     Spacer(Modifier.height(10.dp))
-                    OpuixSlider(
-                        value = scaleDraft.coerceIn(0.80f, 1.20f),
-                        onValueChange = { next ->
-                            scaleDraft = ((next * 20f).roundToInt() / 20f).coerceIn(0.80f, 1.20f)
+                    AnimatedContent(
+                        targetState = previewGreeting,
+                        transitionSpec = {
+                            (
+                                fadeIn(tween(200)) +
+                                    scaleIn(tween(200), initialScale = 0.96f)
+                                ) togetherWith fadeOut(tween(130))
                         },
-                        onValueChangeFinished = {
-                            onGlobalUiScaleChange(scaleDraft.coerceIn(0.80f, 1.20f))
+                        label = "appearanceGreetingPreview",
+                    ) { text ->
+                        Text(
+                            text = text,
+                            style = OpuixTheme.typography.displaySerif.copy(fontSize = 26.sp, lineHeight = 34.sp),
+                            color = colors.textPrimary,
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = s.appearancePreviewBody,
+                        style = if (responseFont == 1) {
+                            OpuixTheme.typography.serifBody
+                        } else {
+                            OpuixTheme.typography.bodyMedium
                         },
-                        valueRange = 0.80f..1.20f,
-                        steps = 7,
+                        color = colors.textSecondary,
+                    )
+                }
+
+                AppearanceThemeAndMonetSections(
+                    colorMode = colorMode,
+                    onColorModeChange = onColorModeChange,
+                    highContrast = highContrast,
+                    onHighContrastChange = onHighContrastChange,
+                    monetEnabled = monetEnabled,
+                    onMonetEnabledChange = onMonetEnabledChange,
+                    wallpaperColorSupported = wallpaperColorSupported,
+                    monetKeyIndex = monetKeyIndex,
+                    onMonetKeyIndexChange = onMonetKeyIndexChange,
+                    monetPaletteStyle = monetPaletteStyle,
+                    onMonetPaletteStyleChange = onMonetPaletteStyleChange,
+                    monetColorSpec = monetColorSpec,
+                    onMonetColorSpecChange = onMonetColorSpecChange,
+                )
+
+                AppearanceScaleAndMotionSections(
+                    globalUiScale = globalUiScale,
+                    onGlobalUiScaleChange = onGlobalUiScaleChange,
+                    aospEffectsEnabled = aospEffectsEnabled,
+                    onAospEffectsEnabledChange = onAospEffectsEnabledChange,
+                    aospTransitionStyle = aospTransitionStyle,
+                    onAospTransitionStyleChange = onAospTransitionStyleChange,
+                    aospCornerClip = aospCornerClip,
+                    onAospCornerClipChange = onAospCornerClipChange,
+                    aospBackdropDim = aospBackdropDim,
+                    onAospBackdropDimChange = onAospBackdropDimChange,
+                )
+
+                SegmentedCardGroup(title = s.sectionLanguage) {
+                    SuperDropdown(
+                        title = s.languageTitle,
+                        leadingIcon = OpuixIcons.Translate,
+                        options = languageOptions,
+                        selectedIndex = language.ordinal,
+                        onSelectedIndexChange = { idx ->
+                            onLanguageChange(GalleryLanguage.entries.getOrElse(idx) { GalleryLanguage.System })
+                        },
+                        position = SegmentedItemPosition.Single,
+                    )
+                }
+
+                SegmentedCardGroup(title = s.responseFontSection) {
+                    SuperDropdown(
+                        title = s.responseFontTitle,
+                        leadingIcon = OpuixIcons.TextAa,
+                        options = responseFontOptions,
+                        selectedIndex = responseFont,
+                        onSelectedIndexChange = onResponseFontChange,
+                        position = SegmentedItemPosition.Single,
+                    )
+                }
+
+                SegmentedCardGroup {
+                    SuperArrow(
+                        title = s.openTypographyLab,
+                        leadingIcon = OpuixIcons.TextAa,
+                        onClick = onOpenTypographyShowcase,
+                        position = SegmentedItemPosition.Single,
                     )
                 }
             }
+        }
+    }
+}
 
-            SegmentedCardGroup(title = s.aospEffectsSection) {
-                SuperSwitch(
-                    title = s.aospEffectsEnableTitle,
-                    checked = aospEffectsEnabled,
-                    onCheckedChange = onAospEffectsEnabledChange,
-                    position = if (aospEffectsEnabled) SegmentedItemPosition.First else SegmentedItemPosition.Single,
+@Composable
+private fun AppearanceThemeAndMonetSections(
+    colorMode: Int,
+    onColorModeChange: (Int, Offset?) -> Unit,
+    highContrast: Boolean,
+    onHighContrastChange: (Boolean) -> Unit,
+    monetEnabled: Boolean,
+    onMonetEnabledChange: (Boolean) -> Unit,
+    wallpaperColorSupported: Boolean,
+    monetKeyIndex: Int,
+    onMonetKeyIndexChange: (Int) -> Unit,
+    monetPaletteStyle: OpuixPaletteStyle,
+    onMonetPaletteStyleChange: (OpuixPaletteStyle) -> Unit,
+    monetColorSpec: OpuixColorSpec,
+    onMonetColorSpecChange: (OpuixColorSpec) -> Unit,
+) {
+    val s = LocalGalleryStrings.current
+    val keyColorOptions = remember(s, wallpaperColorSupported) {
+        buildList {
+            if (wallpaperColorSupported) {
+                add(DropdownOption(s.monetSystemWallpaper))
+            }
+            OpuixPresetKeyColors.forEach { (name, _) ->
+                add(DropdownOption(name))
+            }
+        }
+    }
+    val paletteStyleOptions = remember {
+        OpuixPaletteStyle.entries.map { DropdownOption(it.name) }
+    }
+    val spec2025Supported = monetPaletteStyle.supportsSpec2025()
+    val colorSpecOptions = remember(spec2025Supported) {
+        if (spec2025Supported) {
+            OpuixColorSpec.entries.map { DropdownOption(it.name) }
+        } else {
+            listOf(DropdownOption(OpuixColorSpec.Spec2021.name))
+        }
+    }
+
+    SegmentedCardGroup(title = s.themeSection) {
+        ColorModeSelector(
+            selectedMode = colorMode,
+            title = s.colorModeTitle,
+            onModeSelected = { onColorModeChange(it, null) },
+            onModeSelectedWithOrigin = { mode, origin -> onColorModeChange(mode, origin) },
+            position = SegmentedItemPosition.First,
+        )
+        SuperSwitch(
+            title = s.highContrastTitle,
+            summary = s.highContrastSummary,
+            checked = highContrast,
+            onCheckedChange = onHighContrastChange,
+            position = SegmentedItemPosition.Last,
+        )
+    }
+
+    SegmentedCardGroup(title = s.monetSectionTitle) {
+        SuperSwitch(
+            title = s.monetDynamicColorTitle,
+            checked = monetEnabled,
+            onCheckedChange = onMonetEnabledChange,
+            position = if (monetEnabled) SegmentedItemPosition.First else SegmentedItemPosition.Single,
+        )
+        AnimatedVisibility(
+            visible = monetEnabled,
+            enter = expandVertically(
+                animationSpec = tween(240, easing = OpuixMotion.EaseEmphasizedDecelerate),
+                expandFrom = Alignment.Top,
+            ) + fadeIn(tween(180)),
+            exit = shrinkVertically(
+                animationSpec = tween(200, easing = OpuixMotion.EaseEmphasizedDecelerate),
+                shrinkTowards = Alignment.Top,
+            ) + fadeOut(tween(130)),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(OpuixTheme.spacing.segmentedRowGap)) {
+                SuperDropdown(
+                    title = s.monetKeyColorTitle,
+                    options = keyColorOptions,
+                    selectedIndex = monetKeyIndex.coerceIn(0, keyColorOptions.lastIndex),
+                    onSelectedIndexChange = onMonetKeyIndexChange,
+                    position = SegmentedItemPosition.Middle,
+                    showValueRight = true,
                 )
-                AnimatedVisibility(
-                    visible = aospEffectsEnabled,
-                    enter = expandVertically(
-                        animationSpec = tween(240, easing = OpuixMotion.EaseEmphasizedDecelerate),
-                        expandFrom = Alignment.Top,
-                    ) + fadeIn(tween(180)),
-                    exit = shrinkVertically(
-                        animationSpec = tween(200, easing = OpuixMotion.EaseEmphasizedDecelerate),
-                        shrinkTowards = Alignment.Top,
-                    ) + fadeOut(tween(130)),
+                SuperDropdown(
+                    title = s.monetPaletteStyleTitle,
+                    options = paletteStyleOptions,
+                    selectedIndex = monetPaletteStyle.ordinal,
+                    onSelectedIndexChange = { idx ->
+                        onMonetPaletteStyleChange(
+                            OpuixPaletteStyle.entries.getOrElse(idx) { OpuixPaletteStyle.TonalSpot },
+                        )
+                    },
+                    position = SegmentedItemPosition.Middle,
+                    showValueRight = true,
+                )
+                SuperDropdown(
+                    title = s.monetColorSpecTitle,
+                    options = colorSpecOptions,
+                    selectedIndex = if (spec2025Supported) monetColorSpec.ordinal else 0,
+                    onSelectedIndexChange = { idx ->
+                        if (spec2025Supported) {
+                            onMonetColorSpecChange(
+                                OpuixColorSpec.entries.getOrElse(idx) { OpuixColorSpec.Spec2021 },
+                            )
+                        }
+                    },
+                    enabled = spec2025Supported,
+                    position = SegmentedItemPosition.Last,
+                    showValueRight = true,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppearanceScaleAndMotionSections(
+    globalUiScale: Float,
+    onGlobalUiScaleChange: (Float) -> Unit,
+    aospEffectsEnabled: Boolean,
+    onAospEffectsEnabledChange: (Boolean) -> Unit,
+    aospTransitionStyle: OpuixAospTransitionStyle,
+    onAospTransitionStyleChange: (OpuixAospTransitionStyle) -> Unit,
+    aospCornerClip: Boolean,
+    onAospCornerClipChange: (Boolean) -> Unit,
+    aospBackdropDim: Boolean,
+    onAospBackdropDimChange: (Boolean) -> Unit,
+) {
+    val colors = OpuixTheme.colors
+    val s = LocalGalleryStrings.current
+    var scaleDraft by remember { mutableFloatStateOf(globalUiScale) }
+    LaunchedEffect(globalUiScale) {
+        scaleDraft = globalUiScale
+    }
+    val aospStyleOptions = remember(s) {
+        listOf(
+            DropdownOption(s.aospStyleInwardShrink),
+            DropdownOption(s.aospStyleCrossActivity),
+            DropdownOption(s.aospStyleSharedAxisSlide),
+            DropdownOption(s.aospStyleSharedAxisZ),
+            DropdownOption(s.aospStyleBottomUpModal),
+        )
+    }
+
+    SegmentedCardGroup(title = s.globalScaleSection) {
+        Card(
+            bordered = false,
+            color = colors.surface,
+            shape = OpuixTheme.shapes.segmentedSingle,
+            padding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = s.globalScaleTitle,
+                        style = OpuixTheme.typography.bodyLarge.copy(fontSize = 16.sp),
+                        color = colors.textPrimary,
+                    )
+                    Text(
+                        text = s.globalScaleHint,
+                        style = OpuixTheme.typography.bodySmall,
+                        color = colors.textTertiary,
+                    )
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(OpuixTheme.spacing.segmentedRowGap)) {
-                        SuperDropdown(
-                            title = s.aospEffectsStyleTitle,
-                            options = aospStyleOptions,
-                            selectedIndex = aospTransitionStyle.ordinal,
-                            onSelectedIndexChange = { idx ->
-                                onAospTransitionStyleChange(
-                                    OpuixAospTransitionStyle.entries.getOrElse(idx) {
-                                        OpuixAospTransitionStyle.InwardShrink
-                                    },
-                                )
-                            },
-                            position = SegmentedItemPosition.Middle,
-                            showValueRight = true,
-                        )
-                        SuperSwitch(
-                            title = s.aospCornerClipTitle,
-                            checked = aospCornerClip,
-                            onCheckedChange = onAospCornerClipChange,
-                            position = SegmentedItemPosition.Middle,
-                        )
-                        SuperSwitch(
-                            title = s.aospBackdropDimTitle,
-                            checked = aospBackdropDim,
-                            onCheckedChange = onAospBackdropDimChange,
-                            position = SegmentedItemPosition.Last,
+                    Text(
+                        text = "${(scaleDraft * 100f).roundToInt()}%",
+                        style = OpuixTheme.typography.numeric.copy(
+                            fontSize = 14.sp,
+                            fontWeight = OpuixFontWeights.Emphasized,
+                        ),
+                        color = colors.accent,
+                    )
+                    if ((globalUiScale * 100f).roundToInt() != 100) {
+                        Text(
+                            text = s.globalScaleReset,
+                            style = OpuixTheme.typography.bodySmall.copy(
+                                fontWeight = OpuixFontWeights.Medium,
+                            ),
+                            color = colors.interactive,
+                            modifier = Modifier
+                                .clip(OpuixTheme.shapes.pill)
+                                .clickable {
+                                    scaleDraft = 1.0f
+                                    onGlobalUiScaleChange(1.0f)
+                                }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
                         )
                     }
                 }
             }
+            Spacer(Modifier.height(10.dp))
+            OpuixSlider(
+                value = scaleDraft.coerceIn(0.80f, 1.20f),
+                onValueChange = { next ->
+                    scaleDraft = ((next * 20f).roundToInt() / 20f).coerceIn(0.80f, 1.20f)
+                },
+                onValueChangeFinished = {
+                    onGlobalUiScaleChange(scaleDraft.coerceIn(0.80f, 1.20f))
+                },
+                valueRange = 0.80f..1.20f,
+                steps = 7,
+            )
+        }
+    }
 
-            SegmentedCardGroup(title = s.sectionLanguage) {
+    SegmentedCardGroup(title = s.aospEffectsSection) {
+        SuperSwitch(
+            title = s.aospEffectsEnableTitle,
+            checked = aospEffectsEnabled,
+            onCheckedChange = onAospEffectsEnabledChange,
+            position = if (aospEffectsEnabled) SegmentedItemPosition.First else SegmentedItemPosition.Single,
+        )
+        AnimatedVisibility(
+            visible = aospEffectsEnabled,
+            enter = expandVertically(
+                animationSpec = tween(240, easing = OpuixMotion.EaseEmphasizedDecelerate),
+                expandFrom = Alignment.Top,
+            ) + fadeIn(tween(180)),
+            exit = shrinkVertically(
+                animationSpec = tween(200, easing = OpuixMotion.EaseEmphasizedDecelerate),
+                shrinkTowards = Alignment.Top,
+            ) + fadeOut(tween(130)),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(OpuixTheme.spacing.segmentedRowGap)) {
                 SuperDropdown(
-                    title = s.languageTitle,
-                    leadingIcon = OpuixIcons.Translate,
-                    options = languageOptions,
-                    selectedIndex = language.ordinal,
+                    title = s.aospEffectsStyleTitle,
+                    options = aospStyleOptions,
+                    selectedIndex = aospTransitionStyle.ordinal,
                     onSelectedIndexChange = { idx ->
-                        onLanguageChange(GalleryLanguage.entries.getOrElse(idx) { GalleryLanguage.System })
+                        onAospTransitionStyleChange(
+                            OpuixAospTransitionStyle.entries.getOrElse(idx) {
+                                OpuixAospTransitionStyle.InwardShrink
+                            },
+                        )
                     },
-                    position = SegmentedItemPosition.Single,
+                    position = SegmentedItemPosition.Middle,
+                    showValueRight = true,
                 )
-            }
-
-            SegmentedCardGroup(title = s.responseFontSection) {
-                SuperDropdown(
-                    title = s.responseFontTitle,
-                    leadingIcon = OpuixIcons.TextAa,
-                    options = responseFontOptions,
-                    selectedIndex = responseFont,
-                    onSelectedIndexChange = onResponseFontChange,
-                    position = SegmentedItemPosition.Single,
+                SuperSwitch(
+                    title = s.aospCornerClipTitle,
+                    checked = aospCornerClip,
+                    onCheckedChange = onAospCornerClipChange,
+                    position = SegmentedItemPosition.Middle,
                 )
-            }
-
-            SegmentedCardGroup {
-                SuperArrow(
-                    title = s.openTypographyLab,
-                    leadingIcon = OpuixIcons.TextAa,
-                    onClick = onOpenTypographyShowcase,
-                    position = SegmentedItemPosition.Single,
+                SuperSwitch(
+                    title = s.aospBackdropDimTitle,
+                    checked = aospBackdropDim,
+                    onCheckedChange = onAospBackdropDimChange,
+                    position = SegmentedItemPosition.Last,
                 )
-            }
             }
         }
     }

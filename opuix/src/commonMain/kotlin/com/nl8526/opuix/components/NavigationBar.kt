@@ -79,6 +79,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -95,6 +96,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -504,92 +506,22 @@ private fun MinimalNavigationBar(
     if (items.isEmpty()) return
     val colors = OpuixTheme.colors
     val density = LocalDensity.current
-    val haptic = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
     val safeIndex = selectedIndex.coerceIn(0, items.lastIndex)
-    val currentSafeIndex by rememberUpdatedState(safeIndex)
-    val currentOnSelect by rememberUpdatedState(onSelect)
-    val currentOnScrubStateChanged by rememberUpdatedState(onScrubStateChanged)
-    val currentOnScrubProgressChanged by rememberUpdatedState(onScrubProgressChanged)
-    val currentTabLongPressActions by rememberUpdatedState(tabLongPressActions)
-
-    var pressedIndex by remember { mutableIntStateOf(-1) }
-    var isScrubbing by remember { mutableStateOf(false) }
-    var isHoldPreview by remember { mutableStateOf(false) }
-    var scrubOriginIndex by remember { mutableIntStateOf(safeIndex) }
-    var scrubStartedOnSelected by remember { mutableStateOf(false) }
-    var hasDraggedOffOrigin by remember { mutableStateOf(false) }
-    var scrubHoverIndex by remember { mutableIntStateOf(-1) }
-    var lastHapticHoverIndex by remember { mutableIntStateOf(-1) }
-    var barLeftInWindowPx by remember { mutableFloatStateOf(0f) }
-    var longPressMenuTab by remember { mutableIntStateOf(-1) }
-    var longPressDragActive by remember { mutableStateOf(false) }
-    var longPressHoveredActionIdx by remember { mutableIntStateOf(-1) }
-    val longPressGeometry = remember { NavTabLongPressGeometry() }
-    val activeLongPressActions = if (longPressMenuTab in items.indices) {
-        currentTabLongPressActions?.invoke(longPressMenuTab).orEmpty()
-    } else {
-        emptyList()
-    }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            longPressMenuTab = -1
-            longPressDragActive = false
-            longPressHoveredActionIdx = -1
-            currentOnScrubStateChanged?.invoke(false, false, null)
-            currentOnScrubProgressChanged?.invoke(
-                NavigationBarScrubState(
-                    isActive = false,
-                    startedOnSelectedTab = false,
-                    hasDraggedOffOrigin = false,
-                    originIndex = currentSafeIndex,
-                    scrubPosition = currentSafeIndex.toFloat(),
-                    hoveredIndex = currentSafeIndex,
-                ),
-            )
-        }
-    }
-
-    // True two-edge elastic capsule: leadingEdge tracks pointer/target tightly while trailingEdge
-    // follows on a softer spring (stiffness = 320f, dampingRatio = 0.72f), physically stretching
-    // the capsule span during both drag scrubbing and direct tap transitions.
-    val leadingEdge = remember { Animatable(safeIndex.toFloat()) }
-    val trailingEdge = remember { Animatable(safeIndex.toFloat()) }
-    val scrubPlump = remember { Animatable(0f) }
-    val scrubSessionAlpha = remember { Animatable(0f) }
-    val dragSpeedAnim = remember { Animatable(0f) }
-    var speedDecayJob by remember { mutableStateOf<Job?>(null) }
-
-    val pressShrink by animateFloatAsState(
-        targetValue = if (pressedIndex == safeIndex && !isScrubbing && longPressMenuTab < 0) 1f else 0f,
-        animationSpec = OpuixMotion.springFastSpatial(OpuixMotion.FineVisibilityThreshold),
-        label = "minimalPillPressShrink",
+    val interaction = rememberNavBarInteractionState(
+        safeIndex = safeIndex,
+        onScrubStateChanged = onScrubStateChanged,
+        onScrubProgressChanged = onScrubProgressChanged,
     )
-
-    val leadingTapSpec = remember {
-        spring<Float>(
-            dampingRatio = 0.76f,
-            stiffness = 520f,
-            visibilityThreshold = OpuixMotion.FineVisibilityThreshold,
-        )
-    }
-    val trailingElasticSpec = remember {
-        spring<Float>(
-            dampingRatio = 0.72f,
-            stiffness = 320f,
-            visibilityThreshold = OpuixMotion.FineVisibilityThreshold,
-        )
-    }
+    val elasticState = remember { MinimalElasticPillState(safeIndex.toFloat()) }
 
     LaunchedEffect(safeIndex, items.size) {
-        if (!isScrubbing) {
+        if (!interaction.isScrubbing) {
             val target = safeIndex.toFloat()
             launch {
-                leadingEdge.animateTo(targetValue = target, animationSpec = leadingTapSpec)
+                elasticState.leadingEdge.animateTo(targetValue = target, animationSpec = elasticState.leadingTapSpec)
             }
             launch {
-                trailingEdge.animateTo(targetValue = target, animationSpec = trailingElasticSpec)
+                elasticState.trailingEdge.animateTo(targetValue = target, animationSpec = elasticState.trailingElasticSpec)
             }
         }
     }
@@ -597,7 +529,7 @@ private fun MinimalNavigationBar(
     // Fixed 290dp safe width centered, explicit 12dp top breathing space ABOVE icons/pill +
     // 18dp bottom clearance after navigationBarsPadding() (~78dp reserved total).
     val fixedBarWidth = (items.size * 72.5f).dp.coerceAtLeast(220.dp)
-    val visualSelected = if (isScrubbing && scrubHoverIndex >= 0) scrubHoverIndex else safeIndex
+    val visualSelected = interaction.visualSelected(safeIndex)
 
     Box(
         modifier = modifier
@@ -635,7 +567,7 @@ private fun MinimalNavigationBar(
                 .fillMaxWidth()
                 .height(if (showLabels) 60.dp else 48.dp)
                 .onGloballyPositioned { coords ->
-                    barLeftInWindowPx = coords.positionInWindow().x
+                    interaction.barLeftInWindowPx = coords.positionInWindow().x
                 },
         ) {
             val cellWidth = maxWidth / items.size
@@ -649,467 +581,260 @@ private fun MinimalNavigationBar(
             val baseWPx = with(density) { pillWidth.toPx() }
             val pillHeightPx = with(density) { pillHeight.roundToPx() }
 
-            val unifiedPointer = Modifier.tabUnifiedPointer(
-                itemCount = items.size,
+            val unifiedPointer = Modifier.minimalElasticUnifiedPointer(
+                items = items,
+                safeIndex = safeIndex,
                 cellWidthPx = cellWidthPx,
-                onPressChange = { pressedIndex = it },
-                hasLongPressMenu = { idx ->
-                    !currentTabLongPressActions?.invoke(idx).isNullOrEmpty()
-                },
-                onLongPressMenuOpen = { tabIdx ->
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    longPressMenuTab = tabIdx
-                    longPressDragActive = true
-                    longPressHoveredActionIdx = -1
-                },
-                onLongPressMenuDrag = { localPos ->
-                    val actions = if (longPressMenuTab in items.indices) {
-                        currentTabLongPressActions?.invoke(longPressMenuTab).orEmpty()
-                    } else {
-                        emptyList()
-                    }
-                    val hit = longPressGeometry.hitTestAction(localPos, actions.size)
-                    if (hit != longPressHoveredActionIdx) {
-                        longPressHoveredActionIdx = hit
-                        if (hit >= 0) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        }
-                    }
-                },
-                onLongPressMenuRelease = { localPos ->
-                    val actions = if (longPressMenuTab in items.indices) {
-                        currentTabLongPressActions?.invoke(longPressMenuTab).orEmpty()
-                    } else {
-                        emptyList()
-                    }
-                    val hit = longPressGeometry.hitTestAction(localPos, actions.size)
-                    val chosenIdx = if (hit >= 0) hit else longPressHoveredActionIdx
-                    longPressDragActive = false
-                    if (chosenIdx in actions.indices) {
-                        val action = actions[chosenIdx]
-                        longPressMenuTab = -1
-                        longPressHoveredActionIdx = -1
-                        action.onClick()
-                    }
-                },
-                onLongPressMenuSwitchToScrub = {
-                    longPressDragActive = false
-                    longPressMenuTab = -1
-                    longPressHoveredActionIdx = -1
-                },
-                onLongPressMenuCancel = {
-                    longPressDragActive = false
-                    longPressMenuTab = -1
-                    longPressHoveredActionIdx = -1
-                },
-                onScrubStart = { startIdx, fromLongPress ->
-                    longPressMenuTab = -1
-                    longPressDragActive = false
-                    longPressHoveredActionIdx = -1
-                    scrubOriginIndex = safeIndex
-                    scrubStartedOnSelected = (startIdx == safeIndex)
-                    hasDraggedOffOrigin = (startIdx != safeIndex)
-                    isScrubbing = true
-                    isHoldPreview = false
-                    scrubHoverIndex = startIdx
-                    lastHapticHoverIndex = startIdx
-                    if (fromLongPress) {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    }
-                    currentOnScrubStateChanged?.invoke(true, false, startIdx)
-                    currentOnScrubProgressChanged?.invoke(
-                        NavigationBarScrubState(
-                            isActive = true,
-                            startedOnSelectedTab = scrubStartedOnSelected,
-                            hasDraggedOffOrigin = hasDraggedOffOrigin,
-                            originIndex = scrubOriginIndex,
-                            scrubPosition = startIdx.toFloat(),
-                            hoveredIndex = startIdx,
-                        ),
-                    )
-                    speedDecayJob?.cancel()
-                    scope.launch {
-                        dragSpeedAnim.snapTo(0f)
-                    }
-                    scope.launch {
-                        scrubSessionAlpha.snapTo(1f)
-                    }
-                    scope.launch {
-                        scrubPlump.animateTo(
-                            targetValue = 1f,
-                            animationSpec = OpuixMotion.springFastSpatial(OpuixMotion.FineVisibilityThreshold),
-                        )
-                    }
-                    scope.launch {
-                        leadingEdge.animateTo(
-                            targetValue = startIdx.toFloat(),
-                            animationSpec = OpuixMotion.springFastSpatial(OpuixMotion.FineVisibilityThreshold),
-                        )
-                    }
-                    scope.launch {
-                        trailingEdge.animateTo(
-                            targetValue = startIdx.toFloat(),
-                            animationSpec = trailingElasticSpec,
-                        )
-                    }
-                },
-                onHoldPreviewStart = { hoverIdx ->
-                    isHoldPreview = true
-                    currentOnScrubStateChanged?.invoke(true, true, hoverIdx)
-                },
-                onScrubMove = { rawPosFloat, hoverIdx, vxCellsPerSec ->
-                    scrubHoverIndex = hoverIdx
-                    if (hoverIdx != lastHapticHoverIndex) {
-                        lastHapticHoverIndex = hoverIdx
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        currentOnScrubStateChanged?.invoke(true, isHoldPreview, hoverIdx)
-                    }
-                    if (!hasDraggedOffOrigin && abs(rawPosFloat - scrubOriginIndex) > 0.10f) {
-                        hasDraggedOffOrigin = true
-                    }
-                    val targetPos = applyTabRubberBand(rawPosFloat, items.lastIndex)
-                    currentOnScrubProgressChanged?.invoke(
-                        NavigationBarScrubState(
-                            isActive = true,
-                            startedOnSelectedTab = scrubStartedOnSelected,
-                            hasDraggedOffOrigin = hasDraggedOffOrigin,
-                            originIndex = scrubOriginIndex,
-                            scrubPosition = targetPos,
-                            hoveredIndex = hoverIdx,
-                        ),
-                    )
-                    val instantSpeed = abs(vxCellsPerSec).coerceIn(0f, 14f)
-                    speedDecayJob?.cancel()
-                    speedDecayJob = scope.launch {
-                        dragSpeedAnim.animateTo(
-                            targetValue = instantSpeed,
-                            animationSpec = tween(
-                                durationMillis = if (instantSpeed > dragSpeedAnim.value) 50 else 110,
-                                easing = OpuixMotion.EaseOut,
-                            ),
-                        )
-                        delay(45L)
-                        dragSpeedAnim.animateTo(
-                            targetValue = 0f,
-                            animationSpec = tween(160, easing = OpuixMotion.EaseOut),
-                        )
-                    }
-                    scope.launch {
-                        leadingEdge.snapTo(targetPos)
-                    }
-                    scope.launch {
-                        trailingEdge.animateTo(
-                            targetValue = targetPos,
-                            animationSpec = trailingElasticSpec,
-                        )
-                    }
-                },
-                onScrubEnd = { targetIdx, velocityCellsPerSec ->
-                    isScrubbing = false
-                    isHoldPreview = false
-                    scrubStartedOnSelected = false
-                    hasDraggedOffOrigin = false
-                    scrubHoverIndex = -1
-                    lastHapticHoverIndex = -1
-                    currentOnScrubStateChanged?.invoke(false, false, null)
-                    currentOnScrubProgressChanged?.invoke(
-                        NavigationBarScrubState(
-                            isActive = false,
-                            startedOnSelectedTab = false,
-                            hasDraggedOffOrigin = false,
-                            originIndex = targetIdx,
-                            scrubPosition = targetIdx.toFloat(),
-                            hoveredIndex = targetIdx,
-                        ),
-                    )
-                    currentOnSelect(targetIdx)
-                    val targetF = targetIdx.toFloat()
-                    val clampedVel = velocityCellsPerSec.coerceIn(-12f, 12f)
-                    speedDecayJob?.cancel()
-                    scope.launch {
-                        dragSpeedAnim.animateTo(0f, leadingTapSpec)
-                    }
-                    scope.launch {
-                        scrubSessionAlpha.animateTo(0f, tween(130, easing = OpuixMotion.EaseExit))
-                    }
-                    scope.launch {
-                        scrubPlump.animateTo(0f, leadingTapSpec)
-                    }
-                    scope.launch {
-                        leadingEdge.animateTo(
-                            targetValue = targetF,
-                            animationSpec = leadingTapSpec,
-                            initialVelocity = clampedVel,
-                        )
-                    }
-                    scope.launch {
-                        trailingEdge.animateTo(
-                            targetValue = targetF,
-                            animationSpec = trailingElasticSpec,
-                            initialVelocity = clampedVel * 0.55f,
-                        )
-                    }
-                },
-                onScrubCancel = {
-                    isScrubbing = false
-                    isHoldPreview = false
-                    scrubStartedOnSelected = false
-                    hasDraggedOffOrigin = false
-                    scrubHoverIndex = -1
-                    lastHapticHoverIndex = -1
-                    currentOnScrubStateChanged?.invoke(false, false, null)
-                    currentOnScrubProgressChanged?.invoke(
-                        NavigationBarScrubState(
-                            isActive = false,
-                            startedOnSelectedTab = false,
-                            hasDraggedOffOrigin = false,
-                            originIndex = safeIndex,
-                            scrubPosition = safeIndex.toFloat(),
-                            hoveredIndex = safeIndex,
-                        ),
-                    )
-                    val targetF = safeIndex.toFloat()
-                    speedDecayJob?.cancel()
-                    scope.launch {
-                        dragSpeedAnim.animateTo(0f, leadingTapSpec)
-                    }
-                    scope.launch {
-                        scrubSessionAlpha.animateTo(0f, tween(130, easing = OpuixMotion.EaseExit))
-                    }
-                    scope.launch {
-                        scrubPlump.animateTo(0f, leadingTapSpec)
-                    }
-                    scope.launch {
-                        leadingEdge.animateTo(targetValue = targetF, animationSpec = leadingTapSpec)
-                    }
-                    scope.launch {
-                        trailingEdge.animateTo(targetValue = targetF, animationSpec = trailingElasticSpec)
-                    }
-                },
-                onTapImmediate = { idx ->
-                    longPressMenuTab = -1
-                    longPressDragActive = false
-                    longPressHoveredActionIdx = -1
-                    currentOnSelect(idx)
-                    val targetF = idx.toFloat()
-                    scope.launch {
-                        leadingEdge.animateTo(targetValue = targetF, animationSpec = leadingTapSpec)
-                    }
-                    scope.launch {
-                        trailingEdge.animateTo(targetValue = targetF, animationSpec = trailingElasticSpec)
-                    }
-                },
+                interaction = interaction,
+                elasticState = elasticState,
+                onSelect = onSelect,
+                onScrubStateChanged = onScrubStateChanged,
+                onScrubProgressChanged = onScrubProgressChanged,
+                tabLongPressActions = tabLongPressActions,
             )
 
-            // Pure draw-phase two-layer elastic capsule (zero layout re-measure, circular endcaps)
-            val restingPillColor = if (colors.isDark) colors.surfacePill else Color(0xFFF1F3F0)
-            val activePillColor by animateColorAsState(
-                targetValue = if (pressedIndex == visualSelected || isScrubbing) {
-                    colors.surfacePillPressed
-                } else {
-                    restingPillColor
-                },
-                animationSpec = OpuixMotion.springFastEffects(),
-                label = "minimalPillTint",
+            MinimalElasticPillCanvas(
+                safeIndex = safeIndex,
+                visualSelected = visualSelected,
+                cellWidthPx = cellWidthPx,
+                pillWidth = pillWidth,
+                pillHeight = pillHeight,
+                showLabels = showLabels,
+                interaction = interaction,
+                elasticState = elasticState,
             )
-            val originHaloColor = restingPillColor
 
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val restW = pillWidth.toPx()
-                val restH = pillHeight.toPx()
-                val scrubBaseW = restW
-                val scrubBaseH = restH
-                val pressedW = if (showLabels) {
-                    (restW - 8.dp.toPx()).coerceAtLeast(44.dp.toPx())
-                } else {
-                    50.dp.toPx().coerceAtMost(restW)
-                }
-                val pressedH = if (showLabels) {
-                    (restH - 8.dp.toPx()).coerceAtLeast(32.dp.toPx())
-                } else {
-                    32.dp.toPx()
-                }
-                val centerY = size.height / 2f
-
-                val plump = scrubPlump.value.coerceIn(0f, 1f)
-                val shrink = pressShrink * (1f - plump)
-                val baseW = restW + (scrubBaseW - restW) * plump - (restW - pressedW) * shrink
-                val baseH = restH + (scrubBaseH - restH) * plump - (restH - pressedH) * shrink
-
-                // Compact fast-drag vertical squash WITHOUT horizontal elongation:
-                // subtle ~8dp max lag, further counter-clamped as drag speed rises.
-                val lead = leadingEdge.value
-                val trail = trailingEdge.value
-                val maxExtraPx = restW * 0.14f
-                val effectiveTrail = computeEffectiveTrailingCell(lead, trail, maxExtraPx, cellWidthPx)
-                val leftCell = minOf(lead, effectiveTrail)
-                val rightCell = maxOf(lead, effectiveTrail)
-
-                val halfW = baseW / 2f
-                val rawLeftPx = (leftCell + 0.5f) * cellWidthPx - halfW
-                val rawRightPx = (rightCell + 0.5f) * cellWidthPx + halfW
-                val rawCapsuleW = (rawRightPx - rawLeftPx).coerceAtLeast(baseW)
-                val dragCenterX = (rawLeftPx + rawRightPx) * 0.5f
-
-                val speedFrac = (dragSpeedAnim.value / 8.5f).coerceIn(0f, 1f)
-                val maxAllowedW = baseW + restW * 0.14f * (1f - 0.65f * speedFrac)
-                val capsuleW = rawCapsuleW.coerceIn(baseW, maxAllowedW)
-                val clampedLeftPx = dragCenterX - capsuleW / 2f
-
-                // Layer 1: Distance-gated origin halo — invisible at drag onset and when returning
-                // over the origin tab so two capsules never cross/overlap.
-                val originTabX = (scrubOriginIndex + 0.5f) * cellWidthPx
-                val haloA = computeOriginHaloAlpha(dragCenterX, originTabX, cellWidthPx) *
-                    scrubSessionAlpha.value
-                if (haloA > 0.01f) {
-                    drawRoundRect(
-                        color = originHaloColor.copy(alpha = originHaloColor.alpha * 0.85f * haloA),
-                        topLeft = Offset(originTabX - restW / 2f, centerY - restH / 2f),
-                        size = Size(restW, restH),
-                        cornerRadius = CornerRadius(restH / 2f, restH / 2f),
-                    )
-                }
-
-                // Layer 2: Compact velocity-squashed active capsule (`0.70f..1.0f` height)
-                val stretchFrac = ((capsuleW - baseW) / (restW * 0.14f).coerceAtLeast(1f))
-                    .coerceIn(0f, 1f)
-                val heightScale = (1f - 0.06f * stretchFrac - 0.28f * speedFrac).coerceIn(0.70f, 1.0f)
-                val capsuleH = baseH * heightScale
-                val cornerR = capsuleH / 2f
-
-                drawRoundRect(
-                    color = activePillColor,
-                    topLeft = Offset(clampedLeftPx, centerY - capsuleH / 2f),
-                    size = Size(capsuleW, capsuleH),
-                    cornerRadius = CornerRadius(cornerR, cornerR),
-                )
-            }
-
-            // Unclipped black rounded tooltip pill floating 19dp above the moving elastic pill
-            val tooltipHoverIdx = if (scrubHoverIndex in items.indices) scrubHoverIndex else safeIndex
-            TabScrubTooltipPopup(
-                visible = isScrubbing,
-                label = items[tooltipHoverIdx].label,
-                barLeftInWindowPx = barLeftInWindowPx,
+            NavBarScrubOverlays(
+                items = items,
+                safeIndex = safeIndex,
+                interaction = interaction,
+                pillHeightPx = pillHeightPx,
+                tabLongPressActions = tabLongPressActions,
                 pillCenterXPxProvider = {
-                    val lead = leadingEdge.value
+                    val lead = elasticState.leadingEdge.value
                     val maxExtraPx = baseWPx * 0.14f
                     val trail = computeEffectiveTrailingCell(
                         lead = lead,
-                        trail = trailingEdge.value,
+                        trail = elasticState.trailingEdge.value,
                         maxExtraPx = maxExtraPx,
                         cellWidthPx = cellWidthPx,
                     )
                     ((lead + trail) * 0.5f + 0.5f) * cellWidthPx
                 },
-                pillHeightPx = pillHeightPx,
             )
 
-            NavTabQuickPopover(
-                visible = longPressMenuTab in items.indices && activeLongPressActions.isNotEmpty(),
-                tabIndex = longPressMenuTab.coerceAtLeast(0),
-                headerLabel = items.getOrNull(longPressMenuTab)?.label.orEmpty(),
-                actions = activeLongPressActions,
-                dragHoveredIndex = longPressHoveredActionIdx,
-                isLongPressDragActive = longPressDragActive,
-                geometry = longPressGeometry,
-                onDismissRequest = {
-                    if (!longPressDragActive) {
-                        longPressMenuTab = -1
-                        longPressHoveredActionIdx = -1
-                    }
-                },
-                onActionClick = { action ->
-                    longPressMenuTab = -1
-                    longPressDragActive = false
-                    longPressHoveredActionIdx = -1
-                    action.onClick()
-                },
-            )
-
-            Row(
+            MinimalTabItemsRow(
+                items = items,
+                visualSelected = visualSelected,
+                pressedIndex = interaction.pressedIndex,
+                isScrubbing = interaction.isScrubbing,
+                cellWidth = cellWidth,
+                showLabels = showLabels,
                 modifier = Modifier
                     .fillMaxSize()
                     .then(unifiedPointer),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                items.forEachIndexed { index, item ->
-                    val isSelected = index == visualSelected
-                    val isPressed = index == pressedIndex
-                    val iconTint by animateColorAsState(
-                        targetValue = if (isSelected) colors.textPrimary else colors.textTertiary,
-                        animationSpec = OpuixMotion.springFastEffects(),
-                    )
-                    val pressScale by animateFloatAsState(
-                        targetValue = if (isPressed) OpuixMotion.PressScaleTab else 1f,
-                        animationSpec = OpuixMotion.springFastSpatial(OpuixMotion.FineVisibilityThreshold),
-                    )
-                    // DEX `Ld62/p2;.B`: 48dp press halo scaling 0.7 -> 1.0 on inactive tap
-                    val haloProgress by animateFloatAsState(
-                        targetValue = if (!isSelected && isPressed && !isScrubbing) 1f else 0f,
-                        animationSpec = OpuixMotion.springFastEffects(OpuixMotion.FineVisibilityThreshold),
-                    )
+            )
+        }
+    }
+}
 
+@Composable
+private fun MinimalElasticPillCanvas(
+    safeIndex: Int,
+    visualSelected: Int,
+    cellWidthPx: Float,
+    pillWidth: Dp,
+    pillHeight: Dp,
+    showLabels: Boolean,
+    interaction: NavBarInteractionState,
+    elasticState: MinimalElasticPillState,
+) {
+    val colors = OpuixTheme.colors
+    val pressShrink by animateFloatAsState(
+        targetValue = if (interaction.pressedIndex == safeIndex && !interaction.isScrubbing && interaction.longPressMenuTab < 0) {
+            1f
+        } else {
+            0f
+        },
+        animationSpec = OpuixMotion.springFastSpatial(OpuixMotion.FineVisibilityThreshold),
+        label = "minimalPillPressShrink",
+    )
+
+    // Pure draw-phase two-layer elastic capsule (zero layout re-measure, circular endcaps)
+    val restingPillColor = if (colors.isDark) colors.surfacePill else Color(0xFFF1F3F0)
+    val activePillColor by animateColorAsState(
+        targetValue = if (interaction.pressedIndex == visualSelected || interaction.isScrubbing) {
+            colors.surfacePillPressed
+        } else {
+            restingPillColor
+        },
+        animationSpec = OpuixMotion.springFastEffects(),
+        label = "minimalPillTint",
+    )
+    val originHaloColor = restingPillColor
+
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val restW = pillWidth.toPx()
+        val restH = pillHeight.toPx()
+        val scrubBaseW = restW
+        val scrubBaseH = restH
+        val pressedW = if (showLabels) {
+            (restW - 8.dp.toPx()).coerceAtLeast(44.dp.toPx())
+        } else {
+            50.dp.toPx().coerceAtMost(restW)
+        }
+        val pressedH = if (showLabels) {
+            (restH - 8.dp.toPx()).coerceAtLeast(32.dp.toPx())
+        } else {
+            32.dp.toPx()
+        }
+        val centerY = size.height / 2f
+
+        val plump = elasticState.scrubPlump.value.coerceIn(0f, 1f)
+        val shrink = pressShrink * (1f - plump)
+        val baseW = restW + (scrubBaseW - restW) * plump - (restW - pressedW) * shrink
+        val baseH = restH + (scrubBaseH - restH) * plump - (restH - pressedH) * shrink
+
+        // Compact fast-drag vertical squash WITHOUT horizontal elongation:
+        // subtle ~8dp max lag, further counter-clamped as drag speed rises.
+        val lead = elasticState.leadingEdge.value
+        val trail = elasticState.trailingEdge.value
+        val maxExtraPx = restW * 0.14f
+        val effectiveTrail = computeEffectiveTrailingCell(lead, trail, maxExtraPx, cellWidthPx)
+        val leftCell = minOf(lead, effectiveTrail)
+        val rightCell = maxOf(lead, effectiveTrail)
+
+        val halfW = baseW / 2f
+        val rawLeftPx = (leftCell + 0.5f) * cellWidthPx - halfW
+        val rawRightPx = (rightCell + 0.5f) * cellWidthPx + halfW
+        val rawCapsuleW = (rawRightPx - rawLeftPx).coerceAtLeast(baseW)
+        val dragCenterX = (rawLeftPx + rawRightPx) * 0.5f
+
+        val speedFrac = (elasticState.dragSpeedAnim.value / 8.5f).coerceIn(0f, 1f)
+        val maxAllowedW = baseW + restW * 0.14f * (1f - 0.65f * speedFrac)
+        val capsuleW = rawCapsuleW.coerceIn(baseW, maxAllowedW)
+        val clampedLeftPx = dragCenterX - capsuleW / 2f
+
+        // Layer 1: Distance-gated origin halo — invisible at drag onset and when returning
+        // over the origin tab so two capsules never cross/overlap.
+        val originTabX = (interaction.scrubOriginIndex + 0.5f) * cellWidthPx
+        val haloA = computeOriginHaloAlpha(dragCenterX, originTabX, cellWidthPx) *
+            elasticState.scrubSessionAlpha.value
+        if (haloA > 0.01f) {
+            drawRoundRect(
+                color = originHaloColor.copy(alpha = originHaloColor.alpha * 0.85f * haloA),
+                topLeft = Offset(originTabX - restW / 2f, centerY - restH / 2f),
+                size = Size(restW, restH),
+                cornerRadius = CornerRadius(restH / 2f, restH / 2f),
+            )
+        }
+
+        // Layer 2: Compact velocity-squashed active capsule (`0.70f..1.0f` height)
+        val stretchFrac = ((capsuleW - baseW) / (restW * 0.14f).coerceAtLeast(1f))
+            .coerceIn(0f, 1f)
+        val heightScale = (1f - 0.06f * stretchFrac - 0.28f * speedFrac).coerceIn(0.70f, 1.0f)
+        val capsuleH = baseH * heightScale
+        val cornerR = capsuleH / 2f
+
+        drawRoundRect(
+            color = activePillColor,
+            topLeft = Offset(clampedLeftPx, centerY - capsuleH / 2f),
+            size = Size(capsuleW, capsuleH),
+            cornerRadius = CornerRadius(cornerR, cornerR),
+        )
+    }
+}
+
+@Composable
+private fun MinimalTabItemsRow(
+    items: List<NavigationBarItem>,
+    visualSelected: Int,
+    pressedIndex: Int,
+    isScrubbing: Boolean,
+    cellWidth: Dp,
+    showLabels: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = OpuixTheme.colors
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        items.forEachIndexed { index, item ->
+            val isSelected = index == visualSelected
+            val isPressed = index == pressedIndex
+            val iconTint by animateColorAsState(
+                targetValue = if (isSelected) colors.textPrimary else colors.textTertiary,
+                animationSpec = OpuixMotion.springFastEffects(),
+            )
+            val pressScale by animateFloatAsState(
+                targetValue = if (isPressed) OpuixMotion.PressScaleTab else 1f,
+                animationSpec = OpuixMotion.springFastSpatial(OpuixMotion.FineVisibilityThreshold),
+            )
+            // DEX `Ld62/p2;.B`: 48dp press halo scaling 0.7 -> 1.0 on inactive tap
+            val haloProgress by animateFloatAsState(
+                targetValue = if (!isSelected && isPressed && !isScrubbing) 1f else 0f,
+                animationSpec = OpuixMotion.springFastEffects(OpuixMotion.FineVisibilityThreshold),
+            )
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .semantics {
+                        contentDescription = item.label
+                        this.selected = isSelected
+                        this.role = Role.Tab
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (haloProgress > 0.01f) {
+                    val haloScale = OpuixMotion.TabIndicatorRevealScale +
+                        (1f - OpuixMotion.TabIndicatorRevealScale) * haloProgress
                     Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .semantics {
-                                contentDescription = item.label
-                                this.selected = isSelected
-                                this.role = Role.Tab
-                            },
-                        contentAlignment = Alignment.Center,
+                            .size(48.dp.coerceAtMost(cellWidth))
+                            .graphicsLayer {
+                                scaleX = haloScale
+                                scaleY = haloScale
+                            }
+                            .clip(OpuixTheme.shapes.circle)
+                            .background(colors.surfacePill.copy(alpha = colors.surfacePill.alpha * haloProgress)),
+                    )
+                }
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Box(
+                        modifier = Modifier.graphicsLayer {
+                            scaleX = pressScale
+                            scaleY = pressScale
+                        },
+                        contentAlignment = Alignment.TopEnd,
                     ) {
-                        if (haloProgress > 0.01f) {
-                            val haloScale = OpuixMotion.TabIndicatorRevealScale +
-                                (1f - OpuixMotion.TabIndicatorRevealScale) * haloProgress
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp.coerceAtMost(cellWidth))
-                                    .graphicsLayer {
-                                        scaleX = haloScale
-                                        scaleY = haloScale
-                                    }
-                                    .clip(OpuixTheme.shapes.circle)
-                                    .background(colors.surfacePill.copy(alpha = colors.surfacePill.alpha * haloProgress)),
-                            )
-                        }
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            Box(
-                                modifier = Modifier.graphicsLayer {
-                                    scaleX = pressScale
-                                    scaleY = pressScale
+                        TabAnimatedIcon(
+                            item = item,
+                            isSelected = isSelected,
+                            tint = iconTint,
+                        )
+                        TabDotBadge(visible = item.showDot)
+                    }
+                    if (showLabels) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = item.label,
+                            style = OpuixTheme.typography.bodySmallEmphasized.copy(
+                                fontWeight = if (isSelected) {
+                                    OpuixFontWeights.Emphasized
+                                } else {
+                                    FontWeight.Normal
                                 },
-                                contentAlignment = Alignment.TopEnd,
-                            ) {
-                                TabAnimatedIcon(
-                                    item = item,
-                                    isSelected = isSelected,
-                                    tint = iconTint,
-                                )
-                                TabDotBadge(visible = item.showDot)
-                            }
-                            if (showLabels) {
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    text = item.label,
-                                    style = OpuixTheme.typography.bodySmallEmphasized.copy(
-                                        fontWeight = if (isSelected) {
-                                            OpuixFontWeights.Emphasized
-                                        } else {
-                                            FontWeight.Normal
-                                        },
-                                    ),
-                                    color = iconTint,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
+                            ),
+                            color = iconTint,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
@@ -1132,59 +857,17 @@ private fun FloatingPillNavigationBar(
     val colors = OpuixTheme.colors
     val shapes = OpuixTheme.shapes
     val density = LocalDensity.current
-    val haptic = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
     val safeIndex = selectedIndex.coerceIn(0, items.lastIndex)
-    val currentSafeIndex by rememberUpdatedState(safeIndex)
-    val currentOnSelect by rememberUpdatedState(onSelect)
-    val currentOnScrubStateChanged by rememberUpdatedState(onScrubStateChanged)
-    val currentOnScrubProgressChanged by rememberUpdatedState(onScrubProgressChanged)
-    val currentTabLongPressActions by rememberUpdatedState(tabLongPressActions)
-
-    var pressedIndex by remember { mutableIntStateOf(-1) }
-    var isScrubbing by remember { mutableStateOf(false) }
-    var isHoldPreview by remember { mutableStateOf(false) }
-    var scrubOriginIndex by remember { mutableIntStateOf(safeIndex) }
-    var scrubStartedOnSelected by remember { mutableStateOf(false) }
-    var hasDraggedOffOrigin by remember { mutableStateOf(false) }
-    var scrubHoverIndex by remember { mutableIntStateOf(-1) }
-    var lastHapticHoverIndex by remember { mutableIntStateOf(-1) }
-    var barLeftInWindowPx by remember { mutableFloatStateOf(0f) }
-    var longPressMenuTab by remember { mutableIntStateOf(-1) }
-    var longPressDragActive by remember { mutableStateOf(false) }
-    var longPressHoveredActionIdx by remember { mutableIntStateOf(-1) }
-    val longPressGeometry = remember { NavTabLongPressGeometry() }
-    val activeLongPressActions = if (longPressMenuTab in items.indices) {
-        currentTabLongPressActions?.invoke(longPressMenuTab).orEmpty()
-    } else {
-        emptyList()
-    }
-    val pillPosition = remember { Animatable(safeIndex.toFloat()) }
-    val dragStretch = remember { Animatable(0f) }
-    var speedDecayJob by remember { mutableStateOf<Job?>(null) }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            longPressMenuTab = -1
-            longPressDragActive = false
-            longPressHoveredActionIdx = -1
-            currentOnScrubStateChanged?.invoke(false, false, null)
-            currentOnScrubProgressChanged?.invoke(
-                NavigationBarScrubState(
-                    isActive = false,
-                    startedOnSelectedTab = false,
-                    hasDraggedOffOrigin = false,
-                    originIndex = currentSafeIndex,
-                    scrubPosition = currentSafeIndex.toFloat(),
-                    hoveredIndex = currentSafeIndex,
-                ),
-            )
-        }
-    }
+    val interaction = rememberNavBarInteractionState(
+        safeIndex = safeIndex,
+        onScrubStateChanged = onScrubStateChanged,
+        onScrubProgressChanged = onScrubProgressChanged,
+    )
+    val pillState = remember { SimpleSlidingPillState(safeIndex.toFloat()) }
 
     LaunchedEffect(safeIndex, items.size) {
-        if (!isScrubbing) {
-            pillPosition.animateTo(
+        if (!interaction.isScrubbing) {
+            pillState.pillPosition.animateTo(
                 targetValue = safeIndex.toFloat(),
                 animationSpec = OpuixMotion.springTabIndicator(),
             )
@@ -1194,7 +877,7 @@ private fun FloatingPillNavigationBar(
     val capsuleHeight = if (showLabels) 62.dp else 52.dp
     val pillHeight = if (showLabels) 54.dp else 44.dp
     val shadowElevation = if (colors.isDark) 4.dp else 10.dp
-    val visualSelected = if (isScrubbing && scrubHoverIndex >= 0) scrubHoverIndex else safeIndex
+    val visualSelected = interaction.visualSelected(safeIndex)
 
     // DEX `Ld62/p0;` vertical gradient scrim stops: 0.0 -> 0.0, 0.25 -> 0.65, 0.60 -> 0.93, 1.0 -> 1.0
     val scrimBrush = Brush.verticalGradient(
@@ -1228,208 +911,30 @@ private fun FloatingPillNavigationBar(
                 .border(1.dp, colors.border, shapes.pill)
                 .padding(horizontal = 4.dp, vertical = 4.dp)
                 .onGloballyPositioned { coords ->
-                    barLeftInWindowPx = coords.positionInWindow().x
+                    interaction.barLeftInWindowPx = coords.positionInWindow().x
                 },
         ) {
             val cellWidth = maxWidth / items.size
             val cellWidthPx = with(density) { cellWidth.toPx() }
             val pillHeightPx = with(density) { pillHeight.roundToPx() }
-            val visualIndex = pillPosition.value.coerceIn(0f, items.lastIndex.toFloat())
+            val visualIndex = pillState.pillPosition.value.coerceIn(0f, items.lastIndex.toFloat())
 
-            val unifiedPointer = Modifier.tabUnifiedPointer(
-                itemCount = items.size,
+            val unifiedPointer = Modifier.simplePillUnifiedPointer(
+                items = items,
+                safeIndex = safeIndex,
                 cellWidthPx = cellWidthPx,
-                onPressChange = { pressedIndex = it },
-                hasLongPressMenu = { idx ->
-                    !currentTabLongPressActions?.invoke(idx).isNullOrEmpty()
-                },
-                onLongPressMenuOpen = { tabIdx ->
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    longPressMenuTab = tabIdx
-                    longPressDragActive = true
-                    longPressHoveredActionIdx = -1
-                },
-                onLongPressMenuDrag = { localPos ->
-                    val actions = if (longPressMenuTab in items.indices) {
-                        currentTabLongPressActions?.invoke(longPressMenuTab).orEmpty()
-                    } else {
-                        emptyList()
-                    }
-                    val hit = longPressGeometry.hitTestAction(localPos, actions.size)
-                    if (hit != longPressHoveredActionIdx) {
-                        longPressHoveredActionIdx = hit
-                        if (hit >= 0) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        }
-                    }
-                },
-                onLongPressMenuRelease = { localPos ->
-                    val actions = if (longPressMenuTab in items.indices) {
-                        currentTabLongPressActions?.invoke(longPressMenuTab).orEmpty()
-                    } else {
-                        emptyList()
-                    }
-                    val hit = longPressGeometry.hitTestAction(localPos, actions.size)
-                    val chosenIdx = if (hit >= 0) hit else longPressHoveredActionIdx
-                    longPressDragActive = false
-                    if (chosenIdx in actions.indices) {
-                        val action = actions[chosenIdx]
-                        longPressMenuTab = -1
-                        longPressHoveredActionIdx = -1
-                        action.onClick()
-                    }
-                },
-                onLongPressMenuSwitchToScrub = {
-                    longPressDragActive = false
-                    longPressMenuTab = -1
-                    longPressHoveredActionIdx = -1
-                },
-                onLongPressMenuCancel = {
-                    longPressDragActive = false
-                    longPressMenuTab = -1
-                    longPressHoveredActionIdx = -1
-                },
-                onScrubStart = { startIdx, fromLongPress ->
-                    longPressMenuTab = -1
-                    longPressDragActive = false
-                    longPressHoveredActionIdx = -1
-                    scrubOriginIndex = safeIndex
-                    scrubStartedOnSelected = (startIdx == safeIndex)
-                    hasDraggedOffOrigin = (startIdx != safeIndex)
-                    isScrubbing = true
-                    isHoldPreview = false
-                    scrubHoverIndex = startIdx
-                    lastHapticHoverIndex = startIdx
-                    if (fromLongPress) {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    }
-                    currentOnScrubStateChanged?.invoke(true, false, startIdx)
-                    currentOnScrubProgressChanged?.invoke(
-                        NavigationBarScrubState(
-                            isActive = true,
-                            startedOnSelectedTab = scrubStartedOnSelected,
-                            hasDraggedOffOrigin = hasDraggedOffOrigin,
-                            originIndex = scrubOriginIndex,
-                            scrubPosition = startIdx.toFloat(),
-                            hoveredIndex = startIdx,
-                        ),
-                    )
-                    scope.launch {
-                        pillPosition.snapTo(startIdx.toFloat())
-                        dragStretch.animateTo(0.08f, OpuixMotion.springFastSpatial())
-                    }
-                },
-                onHoldPreviewStart = { hoverIdx ->
-                    isHoldPreview = true
-                    currentOnScrubStateChanged?.invoke(true, true, hoverIdx)
-                },
-                onScrubMove = { rawPosFloat, hoverIdx, vxCells ->
-                    scrubHoverIndex = hoverIdx
-                    if (hoverIdx != lastHapticHoverIndex) {
-                        lastHapticHoverIndex = hoverIdx
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        currentOnScrubStateChanged?.invoke(true, isHoldPreview, hoverIdx)
-                    }
-                    if (!hasDraggedOffOrigin && abs(rawPosFloat - scrubOriginIndex) > 0.10f) {
-                        hasDraggedOffOrigin = true
-                    }
-                    val targetPos = rawPosFloat.coerceIn(0f, items.lastIndex.toFloat())
-                    currentOnScrubProgressChanged?.invoke(
-                        NavigationBarScrubState(
-                            isActive = true,
-                            startedOnSelectedTab = scrubStartedOnSelected,
-                            hasDraggedOffOrigin = hasDraggedOffOrigin,
-                            originIndex = scrubOriginIndex,
-                            scrubPosition = targetPos,
-                            hoveredIndex = hoverIdx,
-                        ),
-                    )
-                    val speedFrac = (abs(vxCells) / 8.5f).coerceIn(0f, 1f)
-                    scope.launch { pillPosition.snapTo(targetPos) }
-                    speedDecayJob?.cancel()
-                    speedDecayJob = scope.launch {
-                        dragStretch.animateTo(
-                            targetValue = speedFrac,
-                            animationSpec = tween(
-                                durationMillis = if (speedFrac > dragStretch.value) 50 else 110,
-                                easing = OpuixMotion.EaseOut,
-                            ),
-                        )
-                        delay(45L)
-                        dragStretch.animateTo(
-                            targetValue = 0f,
-                            animationSpec = tween(160, easing = OpuixMotion.EaseOut),
-                        )
-                    }
-                },
-                onScrubEnd = { targetIdx, velocity ->
-                    isScrubbing = false
-                    isHoldPreview = false
-                    scrubStartedOnSelected = false
-                    hasDraggedOffOrigin = false
-                    scrubHoverIndex = -1
-                    lastHapticHoverIndex = -1
-                    currentOnScrubStateChanged?.invoke(false, false, null)
-                    currentOnScrubProgressChanged?.invoke(
-                        NavigationBarScrubState(
-                            isActive = false,
-                            startedOnSelectedTab = false,
-                            hasDraggedOffOrigin = false,
-                            originIndex = targetIdx,
-                            scrubPosition = targetIdx.toFloat(),
-                            hoveredIndex = targetIdx,
-                        ),
-                    )
-                    currentOnSelect(targetIdx)
-                    speedDecayJob?.cancel()
-                    scope.launch { dragStretch.animateTo(0f, OpuixMotion.springTabIndicator()) }
-                    scope.launch {
-                        pillPosition.animateTo(
-                            targetValue = targetIdx.toFloat(),
-                            animationSpec = OpuixMotion.springTabIndicator(),
-                            initialVelocity = velocity,
-                        )
-                    }
-                },
-                onScrubCancel = {
-                    isScrubbing = false
-                    isHoldPreview = false
-                    scrubStartedOnSelected = false
-                    hasDraggedOffOrigin = false
-                    scrubHoverIndex = -1
-                    lastHapticHoverIndex = -1
-                    currentOnScrubStateChanged?.invoke(false, false, null)
-                    currentOnScrubProgressChanged?.invoke(
-                        NavigationBarScrubState(
-                            isActive = false,
-                            startedOnSelectedTab = false,
-                            hasDraggedOffOrigin = false,
-                            originIndex = safeIndex,
-                            scrubPosition = safeIndex.toFloat(),
-                            hoveredIndex = safeIndex,
-                        ),
-                    )
-                    speedDecayJob?.cancel()
-                    scope.launch { dragStretch.animateTo(0f, OpuixMotion.springTabIndicator()) }
-                    scope.launch {
-                        pillPosition.animateTo(
-                            targetValue = safeIndex.toFloat(),
-                            animationSpec = OpuixMotion.springTabIndicator(),
-                        )
-                    }
-                },
-                onTapImmediate = { idx ->
-                    longPressMenuTab = -1
-                    longPressDragActive = false
-                    longPressHoveredActionIdx = -1
-                    currentOnSelect(idx)
-                },
+                interaction = interaction,
+                pillState = pillState,
+                onSelect = onSelect,
+                onScrubStateChanged = onScrubStateChanged,
+                onScrubProgressChanged = onScrubProgressChanged,
+                tabLongPressActions = tabLongPressActions,
             )
 
             Box(
                 modifier = Modifier
                     .graphicsLayer {
-                        val speedFrac = dragStretch.value.coerceIn(0f, 1f)
+                        val speedFrac = pillState.dragStretch.value.coerceIn(0f, 1f)
                         val heightScale = (1f - 0.30f * speedFrac).coerceIn(0.70f, 1.0f)
                         val widthScale = 1f + 0.04f * speedFrac * (1f - 0.65f * speedFrac)
                         translationX = cellWidthPx * visualIndex
@@ -1442,36 +947,14 @@ private fun FloatingPillNavigationBar(
                     .background(colors.surfacePillPressed, shapes.pill),
             )
 
-            val tooltipHoverIdx = if (scrubHoverIndex in items.indices) scrubHoverIndex else safeIndex
-            TabScrubTooltipPopup(
-                visible = isScrubbing,
-                label = items[tooltipHoverIdx].label,
-                barLeftInWindowPx = barLeftInWindowPx,
-                pillCenterXPxProvider = {
-                    (pillPosition.value.coerceIn(0f, items.lastIndex.toFloat()) + 0.5f) * cellWidthPx
-                },
+            NavBarScrubOverlays(
+                items = items,
+                safeIndex = safeIndex,
+                interaction = interaction,
                 pillHeightPx = pillHeightPx,
-            )
-
-            NavTabQuickPopover(
-                visible = longPressMenuTab in items.indices && activeLongPressActions.isNotEmpty(),
-                tabIndex = longPressMenuTab.coerceAtLeast(0),
-                headerLabel = items.getOrNull(longPressMenuTab)?.label.orEmpty(),
-                actions = activeLongPressActions,
-                dragHoveredIndex = longPressHoveredActionIdx,
-                isLongPressDragActive = longPressDragActive,
-                geometry = longPressGeometry,
-                onDismissRequest = {
-                    if (!longPressDragActive) {
-                        longPressMenuTab = -1
-                        longPressHoveredActionIdx = -1
-                    }
-                },
-                onActionClick = { action ->
-                    longPressMenuTab = -1
-                    longPressDragActive = false
-                    longPressHoveredActionIdx = -1
-                    action.onClick()
+                tabLongPressActions = tabLongPressActions,
+                pillCenterXPxProvider = {
+                    (pillState.pillPosition.value.coerceIn(0f, items.lastIndex.toFloat()) + 0.5f) * cellWidthPx
                 },
             )
 
@@ -1483,7 +966,7 @@ private fun FloatingPillNavigationBar(
             ) {
                 items.forEachIndexed { index, item ->
                     val isSelected = index == visualSelected
-                    val isPressed = index == pressedIndex
+                    val isPressed = index == interaction.pressedIndex
                     val contentColor by animateColorAsState(
                         targetValue = if (isSelected) colors.textPrimary else colors.textTertiary,
                         animationSpec = OpuixMotion.springFastEffects(),
@@ -1560,66 +1043,24 @@ private fun DockedNavigationBar(
     if (items.isEmpty()) return
     val colors = OpuixTheme.colors
     val density = LocalDensity.current
-    val haptic = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
     val safeIndex = selectedIndex.coerceIn(0, items.lastIndex)
-    val currentSafeIndex by rememberUpdatedState(safeIndex)
-    val currentOnSelect by rememberUpdatedState(onSelect)
-    val currentOnScrubStateChanged by rememberUpdatedState(onScrubStateChanged)
-    val currentOnScrubProgressChanged by rememberUpdatedState(onScrubProgressChanged)
-    val currentTabLongPressActions by rememberUpdatedState(tabLongPressActions)
-
-    var pressedIndex by remember { mutableIntStateOf(-1) }
-    var isScrubbing by remember { mutableStateOf(false) }
-    var isHoldPreview by remember { mutableStateOf(false) }
-    var scrubOriginIndex by remember { mutableIntStateOf(safeIndex) }
-    var scrubStartedOnSelected by remember { mutableStateOf(false) }
-    var hasDraggedOffOrigin by remember { mutableStateOf(false) }
-    var scrubHoverIndex by remember { mutableIntStateOf(-1) }
-    var lastHapticHoverIndex by remember { mutableIntStateOf(-1) }
-    var barLeftInWindowPx by remember { mutableFloatStateOf(0f) }
-    var longPressMenuTab by remember { mutableIntStateOf(-1) }
-    var longPressDragActive by remember { mutableStateOf(false) }
-    var longPressHoveredActionIdx by remember { mutableIntStateOf(-1) }
-    val longPressGeometry = remember { NavTabLongPressGeometry() }
-    val activeLongPressActions = if (longPressMenuTab in items.indices) {
-        currentTabLongPressActions?.invoke(longPressMenuTab).orEmpty()
-    } else {
-        emptyList()
-    }
-    val pillPosition = remember { Animatable(safeIndex.toFloat()) }
-    val dragStretch = remember { Animatable(0f) }
-    var speedDecayJob by remember { mutableStateOf<Job?>(null) }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            longPressMenuTab = -1
-            longPressDragActive = false
-            longPressHoveredActionIdx = -1
-            currentOnScrubStateChanged?.invoke(false, false, null)
-            currentOnScrubProgressChanged?.invoke(
-                NavigationBarScrubState(
-                    isActive = false,
-                    startedOnSelectedTab = false,
-                    hasDraggedOffOrigin = false,
-                    originIndex = currentSafeIndex,
-                    scrubPosition = currentSafeIndex.toFloat(),
-                    hoveredIndex = currentSafeIndex,
-                ),
-            )
-        }
-    }
+    val interaction = rememberNavBarInteractionState(
+        safeIndex = safeIndex,
+        onScrubStateChanged = onScrubStateChanged,
+        onScrubProgressChanged = onScrubProgressChanged,
+    )
+    val pillState = remember { SimpleSlidingPillState(safeIndex.toFloat()) }
 
     LaunchedEffect(safeIndex, items.size) {
-        if (!isScrubbing) {
-            pillPosition.animateTo(
+        if (!interaction.isScrubbing) {
+            pillState.pillPosition.animateTo(
                 targetValue = safeIndex.toFloat(),
                 animationSpec = OpuixMotion.springTabIndicator(),
             )
         }
     }
 
-    val visualSelected = if (isScrubbing && scrubHoverIndex >= 0) scrubHoverIndex else safeIndex
+    val visualSelected = interaction.visualSelected(safeIndex)
 
     Column(
         modifier = modifier
@@ -1636,7 +1077,7 @@ private fun DockedNavigationBar(
                 .height(60.dp)
                 .padding(horizontal = 8.dp)
                 .onGloballyPositioned { coords ->
-                    barLeftInWindowPx = coords.positionInWindow().x
+                    interaction.barLeftInWindowPx = coords.positionInWindow().x
                 },
             contentAlignment = if (showLabels) Alignment.TopStart else Alignment.CenterStart,
         ) {
@@ -1646,203 +1087,25 @@ private fun DockedNavigationBar(
             val pillHeight = if (showLabels) 32.dp else 40.dp
             val pillHeightPx = with(density) { pillHeight.roundToPx() }
             val topPad = if (showLabels) 6.dp else 0.dp
-            val visualIndex = pillPosition.value.coerceIn(0f, items.lastIndex.toFloat())
+            val visualIndex = pillState.pillPosition.value.coerceIn(0f, items.lastIndex.toFloat())
 
-            val unifiedPointer = Modifier.tabUnifiedPointer(
-                itemCount = items.size,
+            val unifiedPointer = Modifier.simplePillUnifiedPointer(
+                items = items,
+                safeIndex = safeIndex,
                 cellWidthPx = cellWidthPx,
-                onPressChange = { pressedIndex = it },
-                hasLongPressMenu = { idx ->
-                    !currentTabLongPressActions?.invoke(idx).isNullOrEmpty()
-                },
-                onLongPressMenuOpen = { tabIdx ->
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    longPressMenuTab = tabIdx
-                    longPressDragActive = true
-                    longPressHoveredActionIdx = -1
-                },
-                onLongPressMenuDrag = { localPos ->
-                    val actions = if (longPressMenuTab in items.indices) {
-                        currentTabLongPressActions?.invoke(longPressMenuTab).orEmpty()
-                    } else {
-                        emptyList()
-                    }
-                    val hit = longPressGeometry.hitTestAction(localPos, actions.size)
-                    if (hit != longPressHoveredActionIdx) {
-                        longPressHoveredActionIdx = hit
-                        if (hit >= 0) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        }
-                    }
-                },
-                onLongPressMenuRelease = { localPos ->
-                    val actions = if (longPressMenuTab in items.indices) {
-                        currentTabLongPressActions?.invoke(longPressMenuTab).orEmpty()
-                    } else {
-                        emptyList()
-                    }
-                    val hit = longPressGeometry.hitTestAction(localPos, actions.size)
-                    val chosenIdx = if (hit >= 0) hit else longPressHoveredActionIdx
-                    longPressDragActive = false
-                    if (chosenIdx in actions.indices) {
-                        val action = actions[chosenIdx]
-                        longPressMenuTab = -1
-                        longPressHoveredActionIdx = -1
-                        action.onClick()
-                    }
-                },
-                onLongPressMenuSwitchToScrub = {
-                    longPressDragActive = false
-                    longPressMenuTab = -1
-                    longPressHoveredActionIdx = -1
-                },
-                onLongPressMenuCancel = {
-                    longPressDragActive = false
-                    longPressMenuTab = -1
-                    longPressHoveredActionIdx = -1
-                },
-                onScrubStart = { startIdx, fromLongPress ->
-                    longPressMenuTab = -1
-                    longPressDragActive = false
-                    longPressHoveredActionIdx = -1
-                    scrubOriginIndex = safeIndex
-                    scrubStartedOnSelected = (startIdx == safeIndex)
-                    hasDraggedOffOrigin = (startIdx != safeIndex)
-                    isScrubbing = true
-                    isHoldPreview = false
-                    scrubHoverIndex = startIdx
-                    lastHapticHoverIndex = startIdx
-                    if (fromLongPress) {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    }
-                    currentOnScrubStateChanged?.invoke(true, false, startIdx)
-                    currentOnScrubProgressChanged?.invoke(
-                        NavigationBarScrubState(
-                            isActive = true,
-                            startedOnSelectedTab = scrubStartedOnSelected,
-                            hasDraggedOffOrigin = hasDraggedOffOrigin,
-                            originIndex = scrubOriginIndex,
-                            scrubPosition = startIdx.toFloat(),
-                            hoveredIndex = startIdx,
-                        ),
-                    )
-                    scope.launch {
-                        pillPosition.snapTo(startIdx.toFloat())
-                        dragStretch.animateTo(0.08f, OpuixMotion.springFastSpatial())
-                    }
-                },
-                onHoldPreviewStart = { hoverIdx ->
-                    isHoldPreview = true
-                    currentOnScrubStateChanged?.invoke(true, true, hoverIdx)
-                },
-                onScrubMove = { rawPosFloat, hoverIdx, vxCells ->
-                    scrubHoverIndex = hoverIdx
-                    if (hoverIdx != lastHapticHoverIndex) {
-                        lastHapticHoverIndex = hoverIdx
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        currentOnScrubStateChanged?.invoke(true, isHoldPreview, hoverIdx)
-                    }
-                    if (!hasDraggedOffOrigin && abs(rawPosFloat - scrubOriginIndex) > 0.10f) {
-                        hasDraggedOffOrigin = true
-                    }
-                    val targetPos = rawPosFloat.coerceIn(0f, items.lastIndex.toFloat())
-                    currentOnScrubProgressChanged?.invoke(
-                        NavigationBarScrubState(
-                            isActive = true,
-                            startedOnSelectedTab = scrubStartedOnSelected,
-                            hasDraggedOffOrigin = hasDraggedOffOrigin,
-                            originIndex = scrubOriginIndex,
-                            scrubPosition = targetPos,
-                            hoveredIndex = hoverIdx,
-                        ),
-                    )
-                    val speedFrac = (abs(vxCells) / 8.5f).coerceIn(0f, 1f)
-                    scope.launch { pillPosition.snapTo(targetPos) }
-                    speedDecayJob?.cancel()
-                    speedDecayJob = scope.launch {
-                        dragStretch.animateTo(
-                            targetValue = speedFrac,
-                            animationSpec = tween(
-                                durationMillis = if (speedFrac > dragStretch.value) 50 else 110,
-                                easing = OpuixMotion.EaseOut,
-                            ),
-                        )
-                        delay(45L)
-                        dragStretch.animateTo(
-                            targetValue = 0f,
-                            animationSpec = tween(160, easing = OpuixMotion.EaseOut),
-                        )
-                    }
-                },
-                onScrubEnd = { targetIdx, velocity ->
-                    isScrubbing = false
-                    isHoldPreview = false
-                    scrubStartedOnSelected = false
-                    hasDraggedOffOrigin = false
-                    scrubHoverIndex = -1
-                    lastHapticHoverIndex = -1
-                    currentOnScrubStateChanged?.invoke(false, false, null)
-                    currentOnScrubProgressChanged?.invoke(
-                        NavigationBarScrubState(
-                            isActive = false,
-                            startedOnSelectedTab = false,
-                            hasDraggedOffOrigin = false,
-                            originIndex = targetIdx,
-                            scrubPosition = targetIdx.toFloat(),
-                            hoveredIndex = targetIdx,
-                        ),
-                    )
-                    currentOnSelect(targetIdx)
-                    speedDecayJob?.cancel()
-                    scope.launch { dragStretch.animateTo(0f, OpuixMotion.springTabIndicator()) }
-                    scope.launch {
-                        pillPosition.animateTo(
-                            targetValue = targetIdx.toFloat(),
-                            animationSpec = OpuixMotion.springTabIndicator(),
-                            initialVelocity = velocity,
-                        )
-                    }
-                },
-                onScrubCancel = {
-                    isScrubbing = false
-                    isHoldPreview = false
-                    scrubStartedOnSelected = false
-                    hasDraggedOffOrigin = false
-                    scrubHoverIndex = -1
-                    lastHapticHoverIndex = -1
-                    currentOnScrubStateChanged?.invoke(false, false, null)
-                    currentOnScrubProgressChanged?.invoke(
-                        NavigationBarScrubState(
-                            isActive = false,
-                            startedOnSelectedTab = false,
-                            hasDraggedOffOrigin = false,
-                            originIndex = safeIndex,
-                            scrubPosition = safeIndex.toFloat(),
-                            hoveredIndex = safeIndex,
-                        ),
-                    )
-                    speedDecayJob?.cancel()
-                    scope.launch { dragStretch.animateTo(0f, OpuixMotion.springTabIndicator()) }
-                    scope.launch {
-                        pillPosition.animateTo(
-                            targetValue = safeIndex.toFloat(),
-                            animationSpec = OpuixMotion.springTabIndicator(),
-                        )
-                    }
-                },
-                onTapImmediate = { idx ->
-                    longPressMenuTab = -1
-                    longPressDragActive = false
-                    longPressHoveredActionIdx = -1
-                    currentOnSelect(idx)
-                },
+                interaction = interaction,
+                pillState = pillState,
+                onSelect = onSelect,
+                onScrubStateChanged = onScrubStateChanged,
+                onScrubProgressChanged = onScrubProgressChanged,
+                tabLongPressActions = tabLongPressActions,
             )
 
             Box(
                 modifier = Modifier
                     .padding(top = topPad)
                     .graphicsLayer {
-                        val speedFrac = dragStretch.value.coerceIn(0f, 1f)
+                        val speedFrac = pillState.dragStretch.value.coerceIn(0f, 1f)
                         val heightScale = (1f - 0.30f * speedFrac).coerceIn(0.70f, 1.0f)
                         val widthScale = 1f + 0.04f * speedFrac * (1f - 0.65f * speedFrac)
                         translationX = cellWidthPx * visualIndex + (cellWidthPx - pillWidth.toPx()) / 2f
@@ -1855,36 +1118,14 @@ private fun DockedNavigationBar(
                     .background(colors.surfacePill, OpuixTheme.shapes.pill),
             )
 
-            val tooltipHoverIdx = if (scrubHoverIndex in items.indices) scrubHoverIndex else safeIndex
-            TabScrubTooltipPopup(
-                visible = isScrubbing,
-                label = items[tooltipHoverIdx].label,
-                barLeftInWindowPx = barLeftInWindowPx,
-                pillCenterXPxProvider = {
-                    (pillPosition.value.coerceIn(0f, items.lastIndex.toFloat()) + 0.5f) * cellWidthPx
-                },
+            NavBarScrubOverlays(
+                items = items,
+                safeIndex = safeIndex,
+                interaction = interaction,
                 pillHeightPx = pillHeightPx,
-            )
-
-            NavTabQuickPopover(
-                visible = longPressMenuTab in items.indices && activeLongPressActions.isNotEmpty(),
-                tabIndex = longPressMenuTab.coerceAtLeast(0),
-                headerLabel = items.getOrNull(longPressMenuTab)?.label.orEmpty(),
-                actions = activeLongPressActions,
-                dragHoveredIndex = longPressHoveredActionIdx,
-                isLongPressDragActive = longPressDragActive,
-                geometry = longPressGeometry,
-                onDismissRequest = {
-                    if (!longPressDragActive) {
-                        longPressMenuTab = -1
-                        longPressHoveredActionIdx = -1
-                    }
-                },
-                onActionClick = { action ->
-                    longPressMenuTab = -1
-                    longPressDragActive = false
-                    longPressHoveredActionIdx = -1
-                    action.onClick()
+                tabLongPressActions = tabLongPressActions,
+                pillCenterXPxProvider = {
+                    (pillState.pillPosition.value.coerceIn(0f, items.lastIndex.toFloat()) + 0.5f) * cellWidthPx
                 },
             )
 
@@ -1897,7 +1138,7 @@ private fun DockedNavigationBar(
             ) {
                 items.forEachIndexed { index, item ->
                     val isSelected = index == visualSelected
-                    val isPressed = index == pressedIndex
+                    val isPressed = index == interaction.pressedIndex
                     val contentColor by animateColorAsState(
                         targetValue = if (isSelected) colors.textPrimary else colors.textTertiary,
                         animationSpec = OpuixMotion.springFastEffects(),
@@ -1954,6 +1195,534 @@ private fun DockedNavigationBar(
             }
         }
     }
+}
+
+private class NavBarInteractionState(initialIndex: Int) {
+    var pressedIndex by mutableIntStateOf(-1)
+    var isScrubbing by mutableStateOf(false)
+    var isHoldPreview by mutableStateOf(false)
+    var scrubOriginIndex by mutableIntStateOf(initialIndex)
+    var scrubStartedOnSelected by mutableStateOf(false)
+    var hasDraggedOffOrigin by mutableStateOf(false)
+    var scrubHoverIndex by mutableIntStateOf(-1)
+    var lastHapticHoverIndex by mutableIntStateOf(-1)
+    var barLeftInWindowPx by mutableFloatStateOf(0f)
+    var longPressMenuTab by mutableIntStateOf(-1)
+    var longPressDragActive by mutableStateOf(false)
+    var longPressHoveredActionIdx by mutableIntStateOf(-1)
+    val longPressGeometry = NavTabLongPressGeometry()
+
+    fun visualSelected(safeIndex: Int): Int =
+        if (isScrubbing && scrubHoverIndex >= 0) scrubHoverIndex else safeIndex
+
+    fun clearLongPressMenu() {
+        longPressDragActive = false
+        longPressMenuTab = -1
+        longPressHoveredActionIdx = -1
+    }
+
+    fun clearScrubFlags() {
+        isScrubbing = false
+        isHoldPreview = false
+        scrubStartedOnSelected = false
+        hasDraggedOffOrigin = false
+        scrubHoverIndex = -1
+        lastHapticHoverIndex = -1
+    }
+
+    fun handleLongPressOpen(tabIdx: Int, haptic: HapticFeedback) {
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        longPressMenuTab = tabIdx
+        longPressDragActive = true
+        longPressHoveredActionIdx = -1
+    }
+
+    fun handleLongPressDrag(
+        localPos: Offset,
+        itemCount: Int,
+        tabLongPressActions: ((Int) -> List<NavTabQuickAction>)?,
+        haptic: HapticFeedback,
+    ) {
+        val actions = if (longPressMenuTab in 0 until itemCount) {
+            tabLongPressActions?.invoke(longPressMenuTab).orEmpty()
+        } else {
+            emptyList()
+        }
+        val hit = longPressGeometry.hitTestAction(localPos, actions.size)
+        if (hit != longPressHoveredActionIdx) {
+            longPressHoveredActionIdx = hit
+            if (hit >= 0) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            }
+        }
+    }
+
+    fun handleLongPressRelease(
+        localPos: Offset,
+        itemCount: Int,
+        tabLongPressActions: ((Int) -> List<NavTabQuickAction>)?,
+    ) {
+        val actions = if (longPressMenuTab in 0 until itemCount) {
+            tabLongPressActions?.invoke(longPressMenuTab).orEmpty()
+        } else {
+            emptyList()
+        }
+        val hit = longPressGeometry.hitTestAction(localPos, actions.size)
+        val chosenIdx = if (hit >= 0) hit else longPressHoveredActionIdx
+        longPressDragActive = false
+        if (chosenIdx in actions.indices) {
+            val action = actions[chosenIdx]
+            longPressMenuTab = -1
+            longPressHoveredActionIdx = -1
+            action.onClick()
+        }
+    }
+
+    fun beginScrub(
+        startIdx: Int,
+        safeIndex: Int,
+        fromLongPress: Boolean,
+        haptic: HapticFeedback,
+        onScrubStateChanged: ((Boolean, Boolean, Int?) -> Unit)?,
+        onScrubProgressChanged: ((NavigationBarScrubState) -> Unit)?,
+    ) {
+        clearLongPressMenu()
+        scrubOriginIndex = safeIndex
+        scrubStartedOnSelected = (startIdx == safeIndex)
+        hasDraggedOffOrigin = (startIdx != safeIndex)
+        isScrubbing = true
+        isHoldPreview = false
+        scrubHoverIndex = startIdx
+        lastHapticHoverIndex = startIdx
+        if (fromLongPress) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+        onScrubStateChanged?.invoke(true, false, startIdx)
+        onScrubProgressChanged?.invoke(
+            NavigationBarScrubState(
+                isActive = true,
+                startedOnSelectedTab = scrubStartedOnSelected,
+                hasDraggedOffOrigin = hasDraggedOffOrigin,
+                originIndex = scrubOriginIndex,
+                scrubPosition = startIdx.toFloat(),
+                hoveredIndex = startIdx,
+            ),
+        )
+    }
+
+    fun updateScrubMove(
+        rawPosFloat: Float,
+        targetPos: Float,
+        hoverIdx: Int,
+        haptic: HapticFeedback,
+        onScrubStateChanged: ((Boolean, Boolean, Int?) -> Unit)?,
+        onScrubProgressChanged: ((NavigationBarScrubState) -> Unit)?,
+    ) {
+        scrubHoverIndex = hoverIdx
+        if (hoverIdx != lastHapticHoverIndex) {
+            lastHapticHoverIndex = hoverIdx
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onScrubStateChanged?.invoke(true, isHoldPreview, hoverIdx)
+        }
+        if (!hasDraggedOffOrigin && abs(rawPosFloat - scrubOriginIndex) > 0.10f) {
+            hasDraggedOffOrigin = true
+        }
+        onScrubProgressChanged?.invoke(
+            NavigationBarScrubState(
+                isActive = true,
+                startedOnSelectedTab = scrubStartedOnSelected,
+                hasDraggedOffOrigin = hasDraggedOffOrigin,
+                originIndex = scrubOriginIndex,
+                scrubPosition = targetPos,
+                hoveredIndex = hoverIdx,
+            ),
+        )
+    }
+
+    fun finishScrub(
+        settledIndex: Int,
+        onScrubStateChanged: ((Boolean, Boolean, Int?) -> Unit)?,
+        onScrubProgressChanged: ((NavigationBarScrubState) -> Unit)?,
+    ) {
+        clearScrubFlags()
+        onScrubStateChanged?.invoke(false, false, null)
+        onScrubProgressChanged?.invoke(
+            NavigationBarScrubState(
+                isActive = false,
+                startedOnSelectedTab = false,
+                hasDraggedOffOrigin = false,
+                originIndex = settledIndex,
+                scrubPosition = settledIndex.toFloat(),
+                hoveredIndex = settledIndex,
+            ),
+        )
+    }
+}
+
+private class MinimalElasticPillState(initialIndex: Float) {
+    // True two-edge elastic capsule: leadingEdge tracks pointer/target tightly while trailingEdge
+    // follows on a softer spring (stiffness = 320f, dampingRatio = 0.72f), physically stretching
+    // the capsule span during both drag scrubbing and direct tap transitions.
+    val leadingEdge = Animatable(initialIndex)
+    val trailingEdge = Animatable(initialIndex)
+    val scrubPlump = Animatable(0f)
+    val scrubSessionAlpha = Animatable(0f)
+    val dragSpeedAnim = Animatable(0f)
+    var speedDecayJob: Job? = null
+    val leadingTapSpec = spring<Float>(
+        dampingRatio = 0.76f,
+        stiffness = 520f,
+        visibilityThreshold = OpuixMotion.FineVisibilityThreshold,
+    )
+    val trailingElasticSpec = spring<Float>(
+        dampingRatio = 0.72f,
+        stiffness = 320f,
+        visibilityThreshold = OpuixMotion.FineVisibilityThreshold,
+    )
+}
+
+private class SimpleSlidingPillState(initialIndex: Float) {
+    val pillPosition = Animatable(initialIndex)
+    val dragStretch = Animatable(0f)
+    var speedDecayJob: Job? = null
+}
+
+@Composable
+private fun rememberNavBarInteractionState(
+    safeIndex: Int,
+    onScrubStateChanged: ((isActive: Boolean, isHoldPreview: Boolean, hoveredIndex: Int?) -> Unit)?,
+    onScrubProgressChanged: ((NavigationBarScrubState) -> Unit)?,
+): NavBarInteractionState {
+    val state = remember { NavBarInteractionState(safeIndex) }
+    val currentSafeIndex by rememberUpdatedState(safeIndex)
+    val currentOnScrubStateChanged by rememberUpdatedState(onScrubStateChanged)
+    val currentOnScrubProgressChanged by rememberUpdatedState(onScrubProgressChanged)
+
+    DisposableEffect(Unit) {
+        onDispose {
+            state.clearLongPressMenu()
+            currentOnScrubStateChanged?.invoke(false, false, null)
+            currentOnScrubProgressChanged?.invoke(
+                NavigationBarScrubState(
+                    isActive = false,
+                    startedOnSelectedTab = false,
+                    hasDraggedOffOrigin = false,
+                    originIndex = currentSafeIndex,
+                    scrubPosition = currentSafeIndex.toFloat(),
+                    hoveredIndex = currentSafeIndex,
+                ),
+            )
+        }
+    }
+    return state
+}
+
+@Composable
+private fun NavBarScrubOverlays(
+    items: List<NavigationBarItem>,
+    safeIndex: Int,
+    interaction: NavBarInteractionState,
+    pillHeightPx: Int,
+    tabLongPressActions: ((tabIndex: Int) -> List<NavTabQuickAction>)?,
+    pillCenterXPxProvider: () -> Float,
+) {
+    val activeLongPressActions = if (interaction.longPressMenuTab in items.indices) {
+        tabLongPressActions?.invoke(interaction.longPressMenuTab).orEmpty()
+    } else {
+        emptyList()
+    }
+    val tooltipHoverIdx = if (interaction.scrubHoverIndex in items.indices) {
+        interaction.scrubHoverIndex
+    } else {
+        safeIndex
+    }
+    TabScrubTooltipPopup(
+        visible = interaction.isScrubbing,
+        label = items[tooltipHoverIdx].label,
+        barLeftInWindowPx = interaction.barLeftInWindowPx,
+        pillCenterXPxProvider = pillCenterXPxProvider,
+        pillHeightPx = pillHeightPx,
+    )
+
+    NavTabQuickPopover(
+        visible = interaction.longPressMenuTab in items.indices && activeLongPressActions.isNotEmpty(),
+        tabIndex = interaction.longPressMenuTab.coerceAtLeast(0),
+        headerLabel = items.getOrNull(interaction.longPressMenuTab)?.label.orEmpty(),
+        actions = activeLongPressActions,
+        dragHoveredIndex = interaction.longPressHoveredActionIdx,
+        isLongPressDragActive = interaction.longPressDragActive,
+        geometry = interaction.longPressGeometry,
+        onDismissRequest = {
+            if (!interaction.longPressDragActive) {
+                interaction.longPressMenuTab = -1
+                interaction.longPressHoveredActionIdx = -1
+            }
+        },
+        onActionClick = { action ->
+            interaction.clearLongPressMenu()
+            action.onClick()
+        },
+    )
+}
+
+@Composable
+private fun Modifier.minimalElasticUnifiedPointer(
+    items: List<NavigationBarItem>,
+    safeIndex: Int,
+    cellWidthPx: Float,
+    interaction: NavBarInteractionState,
+    elasticState: MinimalElasticPillState,
+    onSelect: (Int) -> Unit,
+    onScrubStateChanged: ((isActive: Boolean, isHoldPreview: Boolean, hoveredIndex: Int?) -> Unit)?,
+    onScrubProgressChanged: ((NavigationBarScrubState) -> Unit)?,
+    tabLongPressActions: ((tabIndex: Int) -> List<NavTabQuickAction>)?,
+): Modifier {
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val currentOnSelect by rememberUpdatedState(onSelect)
+    val currentOnScrubStateChanged by rememberUpdatedState(onScrubStateChanged)
+    val currentOnScrubProgressChanged by rememberUpdatedState(onScrubProgressChanged)
+    val currentTabLongPressActions by rememberUpdatedState(tabLongPressActions)
+
+    return tabUnifiedPointer(
+        itemCount = items.size,
+        cellWidthPx = cellWidthPx,
+        onPressChange = { interaction.pressedIndex = it },
+        hasLongPressMenu = { idx ->
+            !currentTabLongPressActions?.invoke(idx).isNullOrEmpty()
+        },
+        onLongPressMenuOpen = { tabIdx -> interaction.handleLongPressOpen(tabIdx, haptic) },
+        onLongPressMenuDrag = { localPos ->
+            interaction.handleLongPressDrag(localPos, items.size, currentTabLongPressActions, haptic)
+        },
+        onLongPressMenuRelease = { localPos ->
+            interaction.handleLongPressRelease(localPos, items.size, currentTabLongPressActions)
+        },
+        onLongPressMenuSwitchToScrub = { interaction.clearLongPressMenu() },
+        onLongPressMenuCancel = { interaction.clearLongPressMenu() },
+        onScrubStart = { startIdx, fromLongPress ->
+            interaction.beginScrub(
+                startIdx = startIdx,
+                safeIndex = safeIndex,
+                fromLongPress = fromLongPress,
+                haptic = haptic,
+                onScrubStateChanged = currentOnScrubStateChanged,
+                onScrubProgressChanged = currentOnScrubProgressChanged,
+            )
+            elasticState.speedDecayJob?.cancel()
+            scope.launch { elasticState.dragSpeedAnim.snapTo(0f) }
+            scope.launch { elasticState.scrubSessionAlpha.snapTo(1f) }
+            scope.launch {
+                elasticState.scrubPlump.animateTo(
+                    targetValue = 1f,
+                    animationSpec = OpuixMotion.springFastSpatial(OpuixMotion.FineVisibilityThreshold),
+                )
+            }
+            scope.launch {
+                elasticState.leadingEdge.animateTo(
+                    targetValue = startIdx.toFloat(),
+                    animationSpec = OpuixMotion.springFastSpatial(OpuixMotion.FineVisibilityThreshold),
+                )
+            }
+            scope.launch {
+                elasticState.trailingEdge.animateTo(
+                    targetValue = startIdx.toFloat(),
+                    animationSpec = elasticState.trailingElasticSpec,
+                )
+            }
+        },
+        onHoldPreviewStart = { hoverIdx ->
+            interaction.isHoldPreview = true
+            currentOnScrubStateChanged?.invoke(true, true, hoverIdx)
+        },
+        onScrubMove = { rawPosFloat, hoverIdx, vxCellsPerSec ->
+            val targetPos = applyTabRubberBand(rawPosFloat, items.lastIndex)
+            interaction.updateScrubMove(
+                rawPosFloat = rawPosFloat,
+                targetPos = targetPos,
+                hoverIdx = hoverIdx,
+                haptic = haptic,
+                onScrubStateChanged = currentOnScrubStateChanged,
+                onScrubProgressChanged = currentOnScrubProgressChanged,
+            )
+            val instantSpeed = abs(vxCellsPerSec).coerceIn(0f, 14f)
+            elasticState.speedDecayJob?.cancel()
+            elasticState.speedDecayJob = scope.launch {
+                elasticState.dragSpeedAnim.animateTo(
+                    targetValue = instantSpeed,
+                    animationSpec = tween(
+                        durationMillis = if (instantSpeed > elasticState.dragSpeedAnim.value) 50 else 110,
+                        easing = OpuixMotion.EaseOut,
+                    ),
+                )
+                delay(45L)
+                elasticState.dragSpeedAnim.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(160, easing = OpuixMotion.EaseOut),
+                )
+            }
+            scope.launch { elasticState.leadingEdge.snapTo(targetPos) }
+            scope.launch {
+                elasticState.trailingEdge.animateTo(
+                    targetValue = targetPos,
+                    animationSpec = elasticState.trailingElasticSpec,
+                )
+            }
+        },
+        onScrubEnd = { targetIdx, velocityCellsPerSec ->
+            interaction.finishScrub(targetIdx, currentOnScrubStateChanged, currentOnScrubProgressChanged)
+            currentOnSelect(targetIdx)
+            val targetF = targetIdx.toFloat()
+            val clampedVel = velocityCellsPerSec.coerceIn(-12f, 12f)
+            elasticState.speedDecayJob?.cancel()
+            scope.launch { elasticState.dragSpeedAnim.animateTo(0f, elasticState.leadingTapSpec) }
+            scope.launch { elasticState.scrubSessionAlpha.animateTo(0f, tween(130, easing = OpuixMotion.EaseExit)) }
+            scope.launch { elasticState.scrubPlump.animateTo(0f, elasticState.leadingTapSpec) }
+            scope.launch {
+                elasticState.leadingEdge.animateTo(
+                    targetValue = targetF,
+                    animationSpec = elasticState.leadingTapSpec,
+                    initialVelocity = clampedVel,
+                )
+            }
+            scope.launch {
+                elasticState.trailingEdge.animateTo(
+                    targetValue = targetF,
+                    animationSpec = elasticState.trailingElasticSpec,
+                    initialVelocity = clampedVel * 0.55f,
+                )
+            }
+        },
+        onScrubCancel = {
+            interaction.finishScrub(safeIndex, currentOnScrubStateChanged, currentOnScrubProgressChanged)
+            val targetF = safeIndex.toFloat()
+            elasticState.speedDecayJob?.cancel()
+            scope.launch { elasticState.dragSpeedAnim.animateTo(0f, elasticState.leadingTapSpec) }
+            scope.launch { elasticState.scrubSessionAlpha.animateTo(0f, tween(130, easing = OpuixMotion.EaseExit)) }
+            scope.launch { elasticState.scrubPlump.animateTo(0f, elasticState.leadingTapSpec) }
+            scope.launch { elasticState.leadingEdge.animateTo(targetValue = targetF, animationSpec = elasticState.leadingTapSpec) }
+            scope.launch { elasticState.trailingEdge.animateTo(targetValue = targetF, animationSpec = elasticState.trailingElasticSpec) }
+        },
+        onTapImmediate = { idx ->
+            interaction.clearLongPressMenu()
+            currentOnSelect(idx)
+            val targetF = idx.toFloat()
+            scope.launch { elasticState.leadingEdge.animateTo(targetValue = targetF, animationSpec = elasticState.leadingTapSpec) }
+            scope.launch { elasticState.trailingEdge.animateTo(targetValue = targetF, animationSpec = elasticState.trailingElasticSpec) }
+        },
+    )
+}
+
+@Composable
+private fun Modifier.simplePillUnifiedPointer(
+    items: List<NavigationBarItem>,
+    safeIndex: Int,
+    cellWidthPx: Float,
+    interaction: NavBarInteractionState,
+    pillState: SimpleSlidingPillState,
+    onSelect: (Int) -> Unit,
+    onScrubStateChanged: ((isActive: Boolean, isHoldPreview: Boolean, hoveredIndex: Int?) -> Unit)?,
+    onScrubProgressChanged: ((NavigationBarScrubState) -> Unit)?,
+    tabLongPressActions: ((tabIndex: Int) -> List<NavTabQuickAction>)?,
+): Modifier {
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val currentOnSelect by rememberUpdatedState(onSelect)
+    val currentOnScrubStateChanged by rememberUpdatedState(onScrubStateChanged)
+    val currentOnScrubProgressChanged by rememberUpdatedState(onScrubProgressChanged)
+    val currentTabLongPressActions by rememberUpdatedState(tabLongPressActions)
+
+    return tabUnifiedPointer(
+        itemCount = items.size,
+        cellWidthPx = cellWidthPx,
+        onPressChange = { interaction.pressedIndex = it },
+        hasLongPressMenu = { idx ->
+            !currentTabLongPressActions?.invoke(idx).isNullOrEmpty()
+        },
+        onLongPressMenuOpen = { tabIdx -> interaction.handleLongPressOpen(tabIdx, haptic) },
+        onLongPressMenuDrag = { localPos ->
+            interaction.handleLongPressDrag(localPos, items.size, currentTabLongPressActions, haptic)
+        },
+        onLongPressMenuRelease = { localPos ->
+            interaction.handleLongPressRelease(localPos, items.size, currentTabLongPressActions)
+        },
+        onLongPressMenuSwitchToScrub = { interaction.clearLongPressMenu() },
+        onLongPressMenuCancel = { interaction.clearLongPressMenu() },
+        onScrubStart = { startIdx, fromLongPress ->
+            interaction.beginScrub(
+                startIdx = startIdx,
+                safeIndex = safeIndex,
+                fromLongPress = fromLongPress,
+                haptic = haptic,
+                onScrubStateChanged = currentOnScrubStateChanged,
+                onScrubProgressChanged = currentOnScrubProgressChanged,
+            )
+            scope.launch {
+                pillState.pillPosition.snapTo(startIdx.toFloat())
+                pillState.dragStretch.animateTo(0.08f, OpuixMotion.springFastSpatial())
+            }
+        },
+        onHoldPreviewStart = { hoverIdx ->
+            interaction.isHoldPreview = true
+            currentOnScrubStateChanged?.invoke(true, true, hoverIdx)
+        },
+        onScrubMove = { rawPosFloat, hoverIdx, vxCells ->
+            val targetPos = rawPosFloat.coerceIn(0f, items.lastIndex.toFloat())
+            interaction.updateScrubMove(
+                rawPosFloat = rawPosFloat,
+                targetPos = targetPos,
+                hoverIdx = hoverIdx,
+                haptic = haptic,
+                onScrubStateChanged = currentOnScrubStateChanged,
+                onScrubProgressChanged = currentOnScrubProgressChanged,
+            )
+            val speedFrac = (abs(vxCells) / 8.5f).coerceIn(0f, 1f)
+            scope.launch { pillState.pillPosition.snapTo(targetPos) }
+            pillState.speedDecayJob?.cancel()
+            pillState.speedDecayJob = scope.launch {
+                pillState.dragStretch.animateTo(
+                    targetValue = speedFrac,
+                    animationSpec = tween(
+                        durationMillis = if (speedFrac > pillState.dragStretch.value) 50 else 110,
+                        easing = OpuixMotion.EaseOut,
+                    ),
+                )
+                delay(45L)
+                pillState.dragStretch.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(160, easing = OpuixMotion.EaseOut),
+                )
+            }
+        },
+        onScrubEnd = { targetIdx, velocity ->
+            interaction.finishScrub(targetIdx, currentOnScrubStateChanged, currentOnScrubProgressChanged)
+            currentOnSelect(targetIdx)
+            pillState.speedDecayJob?.cancel()
+            scope.launch { pillState.dragStretch.animateTo(0f, OpuixMotion.springTabIndicator()) }
+            scope.launch {
+                pillState.pillPosition.animateTo(
+                    targetValue = targetIdx.toFloat(),
+                    animationSpec = OpuixMotion.springTabIndicator(),
+                    initialVelocity = velocity,
+                )
+            }
+        },
+        onScrubCancel = {
+            interaction.finishScrub(safeIndex, currentOnScrubStateChanged, currentOnScrubProgressChanged)
+            pillState.speedDecayJob?.cancel()
+            scope.launch { pillState.dragStretch.animateTo(0f, OpuixMotion.springTabIndicator()) }
+            scope.launch {
+                pillState.pillPosition.animateTo(
+                    targetValue = safeIndex.toFloat(),
+                    animationSpec = OpuixMotion.springTabIndicator(),
+                )
+            }
+        },
+        onTapImmediate = { idx ->
+            interaction.clearLongPressMenu()
+            currentOnSelect(idx)
+        },
+    )
 }
 
 internal const val TabIconPopInitialScale = 0.84f

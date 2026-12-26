@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -656,10 +657,10 @@ internal fun RecentsFullScreenView(
         }
     }
 
-    val sheetShape = remember { RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp) }
-    val activeRowBg = if (colors.isDark) Color(0xFF262625) else Color(0xFFF0F0EE)
-    val unreadDotColor = Color(0xFF3B82F6)
-    val isFilterActive = recentFilter != DrawerRecentFilter.All
+    val dismissKeyboard: () -> Unit = {
+        focusManager.clearFocus()
+        keyboardController?.hide()
+    }
 
     Box(
         modifier = Modifier
@@ -673,165 +674,23 @@ internal fun RecentsFullScreenView(
                 .fillMaxSize()
                 .statusBarsPadding(),
         ) {
-            // Top bar: [ 48dp ArrowBack | 48dp Search Pill | 48dp FilterLines ]
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                CircularIconButton(
-                    icon = OpuixIcons.ArrowBack,
-                    contentDescription = s.cdGoBack,
-                    onClick = {
-                        focusManager.clearFocus()
-                        keyboardController?.hide()
-                        onBack()
-                    },
-                    backgroundColor = colors.surfaceTopButton,
-                    iconTint = colors.textPrimary,
-                    modifier = Modifier.size(48.dp),
-                )
-                Spacer(Modifier.width(12.dp))
-
-                // Center 48dp Search Pill holding Layer B clipped "recents" suffix
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .shadow(
-                            elevation = if (colors.isDark) 2.dp else 4.dp,
-                            shape = OpuixTheme.shapes.pill,
-                            ambientColor = colors.shadow,
-                            spotColor = colors.shadow,
-                        )
-                        .clip(OpuixTheme.shapes.pill)
-                        .background(colors.surfaceTopButton, OpuixTheme.shapes.pill)
-                        .border(
-                            width = 0.75.dp,
-                            color = if (colors.isDark) colors.borderSubtle else colors.borderSubtle.copy(alpha = 0.75f),
-                            shape = OpuixTheme.shapes.pill,
-                        )
-                        .padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(
-                        imageVector = OpuixIcons.Search,
-                        contentDescription = null,
-                        size = 18.dp,
-                        tint = colors.textTertiary,
-                    )
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clipToBounds(),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        BasicTextField(
-                            value = query,
-                            onValueChange = onQueryChange,
-                            singleLine = true,
-                            textStyle = OpuixTheme.typography.bodyMedium.copy(
-                                fontSize = 15.5.sp,
-                                color = colors.textPrimary,
-                            ),
-                            cursorBrush = SolidColor(colors.accent),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .focusRequester(focusRequester)
-                                .onFocusChanged { isSearchFocused = it.isFocused },
-                            decorationBox = { inner ->
-                                if (query.isEmpty()) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = s.searchPrefix,
-                                            style = OpuixTheme.typography.bodyMedium.copy(fontSize = 15.5.sp),
-                                            color = colors.textTertiary,
-                                            maxLines = 1,
-                                        )
-                                        Box(
-                                            modifier = Modifier.onGloballyPositioned { coords ->
-                                                val p = coords.positionInRoot()
-                                                suffixCenterLeftInRoot = Offset(p.x, p.y + coords.size.height * 0.5f)
-                                            },
-                                        ) {
-                                            val rawB = ((collapseProgress - 0.56f) / 0.44f).coerceIn(0f, 1f)
-                                            val layerBProgress = OpuixMotion.EaseOut.transform(rawB)
-                                            Text(
-                                                text = s.searchRecentsSuffix,
-                                                style = OpuixTheme.typography.bodyMedium.copy(fontSize = 15.5.sp),
-                                                color = colors.textTertiary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.graphicsLayer {
-                                                    alpha = layerBProgress
-                                                    translationY = (1f - layerBProgress) * 20.dp.toPx()
-                                                },
-                                            )
-                                        }
-                                    }
-                                }
-                                inner()
-                            },
-                        )
-                    }
-                    if (query.isNotEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .size(24.dp)
-                                .clip(OpuixTheme.shapes.circle)
-                                .background(colors.surfaceControl)
-                                .clickable(role = Role.Button) { onQueryChange("") },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = OpuixIcons.Close,
-                                contentDescription = s.searchClear,
-                                size = 12.dp,
-                                tint = colors.textSecondary,
-                            )
-                        }
-                    }
-                }
-
-                // Collapsing FilterLines circular button (collapses 100ms when search focused)
-                if (filterPresence > 0.005f) {
-                    Spacer(Modifier.width((12f * filterPresence).dp))
-                    Box(
-                        modifier = Modifier
-                            .width((48f * filterPresence).dp)
-                            .height(48.dp)
-                            .graphicsLayer { alpha = filterPresence },
-                    ) {
-                        CircularIconButton(
-                            icon = OpuixIcons.FilterLines,
-                            contentDescription = s.cdFilterRecents,
-                            onClick = { filterMenuOpen = !filterMenuOpen },
-                            backgroundColor = when {
-                                isFilterActive -> if (colors.isDark) Color(0xFF253040) else Color(0xFFE8F3FC)
-                                filterMenuOpen -> colors.surfacePill
-                                else -> colors.surfaceTopButton
-                            },
-                            iconTint = when {
-                                isFilterActive -> if (colors.isDark) Color(0xFF75ACFF) else Color(0xFF1D5296)
-                                else -> colors.textPrimary
-                            },
-                            modifier = Modifier.size(48.dp),
-                        )
-                        RecentsFilterPopover(
-                            expanded = filterMenuOpen,
-                            selectedFilter = recentFilter,
-                            onDismissRequest = { filterMenuOpen = false },
-                            onSelectFilter = { picked ->
-                                filterMenuOpen = false
-                                onSelectFilter(picked)
-                            },
-                        )
-                    }
-                }
-            }
+            RecentsTopSearchBar(
+                query = query,
+                onQueryChange = onQueryChange,
+                focusRequester = focusRequester,
+                onFocusChanged = { isSearchFocused = it },
+                collapseProgress = collapseProgress,
+                onSuffixCenterLeftChanged = { suffixCenterLeftInRoot = it },
+                filterPresence = filterPresence,
+                filterMenuOpen = filterMenuOpen,
+                onFilterMenuOpenChange = { filterMenuOpen = it },
+                recentFilter = recentFilter,
+                onSelectFilter = onSelectFilter,
+                onBackClick = {
+                    dismissKeyboard()
+                    onBack()
+                },
+            )
 
             // Fixed top-left vertical-center measurement anchor in the 52dp outer header slot
             Box(
@@ -849,199 +708,449 @@ internal fun RecentsFullScreenView(
                 Spacer(Modifier.height(headerSpaceDp))
             }
 
-            // 26dp-top-rounded surfaceSheet list of 58dp recents rows
-            Box(
+            RecentsListSheet(
+                filteredRecents = filteredRecents,
+                activeRecentId = activeRecentId,
+                query = query,
+                listScrollState = listScrollState,
+                nestedScrollConnection = nestedScrollConnection,
+                isSearchFocused = isSearchFocused,
+                onDismissKeyboard = dismissKeyboard,
+                onSelectRecent = onSelectRecent,
+                bottomInsetPadding = bottomInsetPadding,
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth()
-                    .clip(sheetShape)
-                    .background(colors.surfaceSheet, sheetShape)
-                    .border(0.75.dp, colors.sheetTopHairline, sheetShape)
-                    .nestedScroll(nestedScrollConnection)
-                    .pointerInput(Unit) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                if (currentIsFocused && event.changes.any { it.pressed }) {
-                                    focusManager.clearFocus()
-                                    keyboardController?.hide()
-                                }
-                            }
-                        }
-                    },
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(listScrollState)
-                        .padding(top = 10.dp),
-                ) {
-                    if (filteredRecents.isEmpty()) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 24.dp, vertical = 56.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(OpuixIcons.Search, size = 24.dp, tint = colors.textTertiary)
-                            Text(
-                                text = if (query.isBlank()) s.drawerEmptyFiltered else "${s.searchNoMatches} “${query.trim()}”",
-                                style = OpuixTheme.typography.bodyMedium,
-                                color = colors.textSecondary,
-                                textAlign = TextAlign.Center,
-                            )
-                        }
-                    } else {
-                        filteredRecents.forEach { recent ->
-                            val isActive = recent.id == activeRecentId
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 1.dp)
-                                    .height(58.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(if (isActive) activeRowBg else Color.Transparent)
-                                    .clickable {
-                                        focusManager.clearFocus()
-                                        keyboardController?.hide()
-                                        onSelectRecent(recent)
-                                    }
-                                    .padding(horizontal = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                                ) {
-                                    Text(
-                                        text = recent.displayTitle(s.isZh),
-                                        style = OpuixTheme.typography.bodyMedium.copy(
-                                            fontSize = 15.5.sp,
-                                            fontWeight = if (isActive) OpuixFontWeights.Medium else OpuixFontWeights.Regular,
-                                        ),
-                                        color = colors.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = recent.displayRelativeTime(s.isZh),
-                                        style = OpuixTheme.typography.caption.copy(fontSize = 12.5.sp),
-                                        color = colors.textTertiary,
-                                        maxLines = 1,
-                                    )
-                                }
-                                if (recent.pinned) {
-                                    Icon(
-                                        imageVector = OpuixIcons.PinFilled,
-                                        contentDescription = null,
-                                        size = 14.dp,
-                                        tint = colors.textTertiary,
-                                    )
-                                }
-                                if (recent.unread) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .clip(OpuixTheme.shapes.circle)
-                                            .background(unreadDotColor),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(bottomInsetPadding + 88.dp))
-                }
-            }
-        }
-
-        // Layer A — Outer Large "Recents" ("最近对话") 32sp Bold Header with vertical-center pivot,
-        // exact 15.5/32 target scale, and smooth color lerp into the Search Pill suffix slot
-        val layerAAlpha = if (query.isNotEmpty()) {
-            0f
-        } else {
-            (1f - ((collapseProgress - 0.48f) / 0.30f).coerceIn(0f, 1f))
-        }
-        if (layerAAlpha > 0.005f && headerCenterLeftInRoot != Offset.Zero) {
-            val startCenter = headerCenterLeftInRoot - rootOrigin
-            val fallbackEnd = Offset(
-                x = startCenter.x + with(density) { 108.dp.toPx() },
-                y = startCenter.y - with(density) { 44.dp.toPx() },
-            )
-            val endCenter = if (suffixCenterLeftInRoot != Offset.Zero) {
-                suffixCenterLeftInRoot - rootOrigin
-            } else {
-                fallbackEnd
-            }
-            val easedP = OpuixMotion.EaseOut.transform(collapseProgress)
-            val currentX = startCenter.x + (endCenter.x - startCenter.x) * easedP
-            val currentCenterY = startCenter.y + (endCenter.y - startCenter.y) * collapseProgress
-            val targetScale = 15.5f / 32f
-            val currentScale = 1f - (1f - targetScale) * collapseProgress
-            val headerColor = lerpColor(
-                colors.textPrimary,
-                colors.textTertiary,
-                (collapseProgress * 1.3f).coerceIn(0f, 1f),
-            )
-            val halfH = if (headerTextHeightPx > 0f) headerTextHeightPx * 0.5f else with(density) { 19.dp.toPx() }
-
-            Text(
-                text = s.recentsTitle,
-                style = OpuixTheme.typography.titleLarge.copy(
-                    fontSize = 32.sp,
-                    lineHeight = 38.sp,
-                    fontWeight = OpuixFontWeights.Bold,
-                ),
-                color = headerColor,
-                maxLines = 1,
-                modifier = Modifier
-                    .zIndex(3f)
-                    .onGloballyPositioned { coords ->
-                        headerTextHeightPx = coords.size.height.toFloat()
-                    }
-                    .graphicsLayer {
-                        translationX = currentX
-                        translationY = currentCenterY - halfH
-                        scaleX = currentScale
-                        scaleY = currentScale
-                        transformOrigin = TransformOrigin(0f, 0.5f)
-                        alpha = layerAAlpha
-                    },
+                    .fillMaxWidth(),
             )
         }
 
-        // Floating 54dp solid inverse + New Chat FAB (16dp end, 16dp above bottom nav bar / inset)
-        AnimatedVisibility(
+        RecentsFloatingTitleOverlay(
+            query = query,
+            collapseProgress = collapseProgress,
+            rootOrigin = rootOrigin,
+            headerCenterLeftInRoot = headerCenterLeftInRoot,
+            suffixCenterLeftInRoot = suffixCenterLeftInRoot,
+            headerTextHeightPx = headerTextHeightPx,
+            onHeaderTextHeightChanged = { headerTextHeightPx = it },
+        )
+
+        RecentsNewChatFab(
             visible = !isSearchFocused,
-            enter = fadeIn(tween(150)) + scaleIn(tween(160), initialScale = 0.90f),
-            exit = fadeOut(tween(100)) + scaleOut(tween(100), targetScale = 0.90f),
+            onNewChat = onNewChat,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = 16.dp, bottom = bottomInsetPadding + 16.dp)
                 .zIndex(4f),
+        )
+    }
+}
+
+@Composable
+private fun RecentsTopSearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    focusRequester: FocusRequester,
+    onFocusChanged: (Boolean) -> Unit,
+    collapseProgress: Float,
+    onSuffixCenterLeftChanged: (Offset) -> Unit,
+    filterPresence: Float,
+    filterMenuOpen: Boolean,
+    onFilterMenuOpenChange: (Boolean) -> Unit,
+    recentFilter: DrawerRecentFilter,
+    onSelectFilter: (DrawerRecentFilter) -> Unit,
+    onBackClick: () -> Unit,
+) {
+    val colors = OpuixTheme.colors
+    val s = LocalGalleryStrings.current
+    val isFilterActive = recentFilter != DrawerRecentFilter.All
+
+    // Top bar: [ 48dp ArrowBack | 48dp Search Pill | 48dp FilterLines ]
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CircularIconButton(
+            icon = OpuixIcons.ArrowBack,
+            contentDescription = s.cdGoBack,
+            onClick = onBackClick,
+            backgroundColor = colors.surfaceTopButton,
+            iconTint = colors.textPrimary,
+            modifier = Modifier.size(48.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+
+        // Center 48dp Search Pill holding Layer B clipped "recents" suffix
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .height(48.dp)
+                .shadow(
+                    elevation = if (colors.isDark) 2.dp else 4.dp,
+                    shape = OpuixTheme.shapes.pill,
+                    ambientColor = colors.shadow,
+                    spotColor = colors.shadow,
+                )
+                .clip(OpuixTheme.shapes.pill)
+                .background(colors.surfaceTopButton, OpuixTheme.shapes.pill)
+                .border(
+                    width = 0.75.dp,
+                    color = if (colors.isDark) colors.borderSubtle else colors.borderSubtle.copy(alpha = 0.75f),
+                    shape = OpuixTheme.shapes.pill,
+                )
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            Icon(
+                imageVector = OpuixIcons.Search,
+                contentDescription = null,
+                size = 18.dp,
+                tint = colors.textTertiary,
+            )
             Box(
                 modifier = Modifier
-                    .size(54.dp)
-                    .shadow(
-                        elevation = if (colors.isDark) 4.dp else 8.dp,
-                        shape = OpuixTheme.shapes.circle,
-                        ambientColor = colors.shadow,
-                        spotColor = colors.shadow,
-                    )
-                    .clip(OpuixTheme.shapes.circle)
-                    .background(colors.surfaceInverse, OpuixTheme.shapes.circle)
-                    .clickable(role = Role.Button, onClick = onNewChat),
-                contentAlignment = Alignment.Center,
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clipToBounds(),
+                contentAlignment = Alignment.CenterStart,
             ) {
-                Icon(
-                    imageVector = OpuixIcons.Add,
-                    contentDescription = s.newChat,
-                    size = 24.dp,
-                    tint = colors.textOnInverse,
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = OpuixTheme.typography.bodyMedium.copy(
+                        fontSize = 15.5.sp,
+                        color = colors.textPrimary,
+                    ),
+                    cursorBrush = SolidColor(colors.accent),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester)
+                        .onFocusChanged { onFocusChanged(it.isFocused) },
+                    decorationBox = { inner ->
+                        if (query.isEmpty()) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = s.searchPrefix,
+                                    style = OpuixTheme.typography.bodyMedium.copy(fontSize = 15.5.sp),
+                                    color = colors.textTertiary,
+                                    maxLines = 1,
+                                )
+                                Box(
+                                    modifier = Modifier.onGloballyPositioned { coords ->
+                                        val p = coords.positionInRoot()
+                                        onSuffixCenterLeftChanged(Offset(p.x, p.y + coords.size.height * 0.5f))
+                                    },
+                                ) {
+                                    val rawB = ((collapseProgress - 0.56f) / 0.44f).coerceIn(0f, 1f)
+                                    val layerBProgress = OpuixMotion.EaseOut.transform(rawB)
+                                    Text(
+                                        text = s.searchRecentsSuffix,
+                                        style = OpuixTheme.typography.bodyMedium.copy(fontSize = 15.5.sp),
+                                        color = colors.textTertiary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.graphicsLayer {
+                                            alpha = layerBProgress
+                                            translationY = (1f - layerBProgress) * 20.dp.toPx()
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        inner()
+                    },
                 )
             }
+            if (query.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(OpuixTheme.shapes.circle)
+                        .background(colors.surfaceControl)
+                        .clickable(role = Role.Button) { onQueryChange("") },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = OpuixIcons.Close,
+                        contentDescription = s.searchClear,
+                        size = 12.dp,
+                        tint = colors.textSecondary,
+                    )
+                }
+            }
+        }
+
+        // Collapsing FilterLines circular button (collapses 100ms when search focused)
+        if (filterPresence > 0.005f) {
+            Spacer(Modifier.width((12f * filterPresence).dp))
+            Box(
+                modifier = Modifier
+                    .width((48f * filterPresence).dp)
+                    .height(48.dp)
+                    .graphicsLayer { alpha = filterPresence },
+            ) {
+                CircularIconButton(
+                    icon = OpuixIcons.FilterLines,
+                    contentDescription = s.cdFilterRecents,
+                    onClick = { onFilterMenuOpenChange(!filterMenuOpen) },
+                    backgroundColor = when {
+                        isFilterActive -> if (colors.isDark) Color(0xFF253040) else Color(0xFFE8F3FC)
+                        filterMenuOpen -> colors.surfacePill
+                        else -> colors.surfaceTopButton
+                    },
+                    iconTint = when {
+                        isFilterActive -> if (colors.isDark) Color(0xFF75ACFF) else Color(0xFF1D5296)
+                        else -> colors.textPrimary
+                    },
+                    modifier = Modifier.size(48.dp),
+                )
+                RecentsFilterPopover(
+                    expanded = filterMenuOpen,
+                    selectedFilter = recentFilter,
+                    onDismissRequest = { onFilterMenuOpenChange(false) },
+                    onSelectFilter = { picked ->
+                        onFilterMenuOpenChange(false)
+                        onSelectFilter(picked)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentsListSheet(
+    filteredRecents: List<DrawerRecentItem>,
+    activeRecentId: String?,
+    query: String,
+    listScrollState: ScrollState,
+    nestedScrollConnection: NestedScrollConnection,
+    isSearchFocused: Boolean,
+    onDismissKeyboard: () -> Unit,
+    onSelectRecent: (DrawerRecentItem) -> Unit,
+    bottomInsetPadding: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val colors = OpuixTheme.colors
+    val s = LocalGalleryStrings.current
+    val currentIsFocused by rememberUpdatedState(isSearchFocused)
+    val currentDismissKeyboard by rememberUpdatedState(onDismissKeyboard)
+    val sheetShape = remember { RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp) }
+    val activeRowBg = if (colors.isDark) Color(0xFF262625) else Color(0xFFF0F0EE)
+    val unreadDotColor = Color(0xFF3B82F6)
+
+    // 26dp-top-rounded surfaceSheet list of 58dp recents rows
+    Box(
+        modifier = modifier
+            .clip(sheetShape)
+            .background(colors.surfaceSheet, sheetShape)
+            .border(0.75.dp, colors.sheetTopHairline, sheetShape)
+            .nestedScroll(nestedScrollConnection)
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (currentIsFocused && event.changes.any { it.pressed }) {
+                            currentDismissKeyboard()
+                        }
+                    }
+                }
+            },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(listScrollState)
+                .padding(top = 10.dp),
+        ) {
+            if (filteredRecents.isEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 56.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(OpuixIcons.Search, size = 24.dp, tint = colors.textTertiary)
+                    Text(
+                        text = if (query.isBlank()) s.drawerEmptyFiltered else "${s.searchNoMatches} “${query.trim()}”",
+                        style = OpuixTheme.typography.bodyMedium,
+                        color = colors.textSecondary,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            } else {
+                filteredRecents.forEach { recent ->
+                    val isActive = recent.id == activeRecentId
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 1.dp)
+                            .height(58.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (isActive) activeRowBg else Color.Transparent)
+                            .clickable {
+                                onDismissKeyboard()
+                                onSelectRecent(recent)
+                            }
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = recent.displayTitle(s.isZh),
+                                style = OpuixTheme.typography.bodyMedium.copy(
+                                    fontSize = 15.5.sp,
+                                    fontWeight = if (isActive) OpuixFontWeights.Medium else OpuixFontWeights.Regular,
+                                ),
+                                color = colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = recent.displayRelativeTime(s.isZh),
+                                style = OpuixTheme.typography.caption.copy(fontSize = 12.5.sp),
+                                color = colors.textTertiary,
+                                maxLines = 1,
+                            )
+                        }
+                        if (recent.pinned) {
+                            Icon(
+                                imageVector = OpuixIcons.PinFilled,
+                                contentDescription = null,
+                                size = 14.dp,
+                                tint = colors.textTertiary,
+                            )
+                        }
+                        if (recent.unread) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(OpuixTheme.shapes.circle)
+                                    .background(unreadDotColor),
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(bottomInsetPadding + 88.dp))
+        }
+    }
+}
+
+@Composable
+private fun RecentsFloatingTitleOverlay(
+    query: String,
+    collapseProgress: Float,
+    rootOrigin: Offset,
+    headerCenterLeftInRoot: Offset,
+    suffixCenterLeftInRoot: Offset,
+    headerTextHeightPx: Float,
+    onHeaderTextHeightChanged: (Float) -> Unit,
+) {
+    val colors = OpuixTheme.colors
+    val s = LocalGalleryStrings.current
+    val density = LocalDensity.current
+
+    // Layer A — Outer Large "Recents" ("最近对话") 32sp Bold Header with vertical-center pivot,
+    // exact 15.5/32 target scale, and smooth color lerp into the Search Pill suffix slot
+    val layerAAlpha = if (query.isNotEmpty()) {
+        0f
+    } else {
+        (1f - ((collapseProgress - 0.48f) / 0.30f).coerceIn(0f, 1f))
+    }
+    if (layerAAlpha > 0.005f && headerCenterLeftInRoot != Offset.Zero) {
+        val startCenter = headerCenterLeftInRoot - rootOrigin
+        val fallbackEnd = Offset(
+            x = startCenter.x + with(density) { 108.dp.toPx() },
+            y = startCenter.y - with(density) { 44.dp.toPx() },
+        )
+        val endCenter = if (suffixCenterLeftInRoot != Offset.Zero) {
+            suffixCenterLeftInRoot - rootOrigin
+        } else {
+            fallbackEnd
+        }
+        val easedP = OpuixMotion.EaseOut.transform(collapseProgress)
+        val currentX = startCenter.x + (endCenter.x - startCenter.x) * easedP
+        val currentCenterY = startCenter.y + (endCenter.y - startCenter.y) * collapseProgress
+        val targetScale = 15.5f / 32f
+        val currentScale = 1f - (1f - targetScale) * collapseProgress
+        val headerColor = lerpColor(
+            colors.textPrimary,
+            colors.textTertiary,
+            (collapseProgress * 1.3f).coerceIn(0f, 1f),
+        )
+        val halfH = if (headerTextHeightPx > 0f) headerTextHeightPx * 0.5f else with(density) { 19.dp.toPx() }
+
+        Text(
+            text = s.recentsTitle,
+            style = OpuixTheme.typography.titleLarge.copy(
+                fontSize = 32.sp,
+                lineHeight = 38.sp,
+                fontWeight = OpuixFontWeights.Bold,
+            ),
+            color = headerColor,
+            maxLines = 1,
+            modifier = Modifier
+                .zIndex(3f)
+                .onGloballyPositioned { coords ->
+                    onHeaderTextHeightChanged(coords.size.height.toFloat())
+                }
+                .graphicsLayer {
+                    translationX = currentX
+                    translationY = currentCenterY - halfH
+                    scaleX = currentScale
+                    scaleY = currentScale
+                    transformOrigin = TransformOrigin(0f, 0.5f)
+                    alpha = layerAAlpha
+                },
+        )
+    }
+}
+
+@Composable
+private fun RecentsNewChatFab(
+    visible: Boolean,
+    onNewChat: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = OpuixTheme.colors
+    val s = LocalGalleryStrings.current
+
+    // Floating 54dp solid inverse + New Chat FAB (16dp end, 16dp above bottom nav bar / inset)
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(150)) + scaleIn(tween(160), initialScale = 0.90f),
+        exit = fadeOut(tween(100)) + scaleOut(tween(100), targetScale = 0.90f),
+        modifier = modifier,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(54.dp)
+                .shadow(
+                    elevation = if (colors.isDark) 4.dp else 8.dp,
+                    shape = OpuixTheme.shapes.circle,
+                    ambientColor = colors.shadow,
+                    spotColor = colors.shadow,
+                )
+                .clip(OpuixTheme.shapes.circle)
+                .background(colors.surfaceInverse, OpuixTheme.shapes.circle)
+                .clickable(role = Role.Button, onClick = onNewChat),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = OpuixIcons.Add,
+                contentDescription = s.newChat,
+                size = 24.dp,
+                tint = colors.textOnInverse,
+            )
         }
     }
 }

@@ -75,7 +75,7 @@ jobs:
           PY
 
   android:
-    name: Android APK (Universal)
+    name: Android APKs (arm64-v8a + Universal)
     needs: [meta]
     runs-on: ubuntu-24.04
     env:
@@ -109,7 +109,7 @@ jobs:
             echo "has_keystore=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Build Android Release APK (R8 + Resource Shrinking)
+      - name: Build Android Release APKs (R8 + Resource Shrinking + arm64-v8a/Universal Split)
         shell: bash
         env:
           KEYSTORE_PATH: ${{ steps.keystore.outputs.has_keystore == 'true' && format('{0}/opuix-release.jks', runner.temp) || '' }}
@@ -118,29 +118,36 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           mkdir -p dist
-          ./gradlew :gallery:assembleRelease -PopuixVersion="$RELEASE_VERSION" -PenableR8=true --no-daemon --stacktrace
-          APK_SRC="$(find gallery/build/outputs/apk/release -name '*.apk' | head -n 1)"
+          ./gradlew :androidApp:assembleRelease -PopuixVersion="$RELEASE_VERSION" -PenableR8=true --no-daemon --stacktrace
+          APK_ARM64_SRC="$(find androidApp/build/outputs/apk/release -name '*arm64-v8a*.apk' | head -n 1)"
+          APK_UNIV_SRC="$(find androidApp/build/outputs/apk/release -name '*universal*.apk' | head -n 1)"
           if [ "${{ steps.keystore.outputs.has_keystore }}" = "true" ]; then
-            APK_OUT="dist/opuix-${RELEASE_TAG}-android-universal.apk"
+            APK_ARM64_OUT="dist/opuix-${RELEASE_TAG}-android-arm64-v8a.apk"
+            APK_UNIV_OUT="dist/opuix-${RELEASE_TAG}-android-universal.apk"
           else
-            APK_OUT="dist/opuix-${RELEASE_TAG}-android-universal-unsigned.apk"
+            APK_ARM64_OUT="dist/opuix-${RELEASE_TAG}-android-arm64-v8a-unsigned.apk"
+            APK_UNIV_OUT="dist/opuix-${RELEASE_TAG}-android-universal-unsigned.apk"
           fi
-          cp "$APK_SRC" "$APK_OUT"
-          test -s "$APK_OUT"
+          cp "$APK_ARM64_SRC" "$APK_ARM64_OUT"
+          cp "$APK_UNIV_SRC" "$APK_UNIV_OUT"
+          test -s "$APK_ARM64_OUT"
+          test -s "$APK_UNIV_OUT"
           ls -lh dist
 
-      - name: Verify release APK signature with apksigner
+      - name: Verify release APK signatures with apksigner
         if: steps.keystore.outputs.has_keystore == 'true'
         shell: bash
         run: |
           APKSIGNER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner | sort -V | tail -n 1)"
-          APK="dist/opuix-${RELEASE_TAG}-android-universal.apk"
-          CERT_OUT="$("$APKSIGNER" verify --verbose --print-certs "$APK")"
-          echo "$CERT_OUT"
-          if echo "$CERT_OUT" | grep -qi "Android Debug"; then
-            echo "ERROR: APK signed with debug certificate!" >&2
-            exit 1
-          fi
+          for APK in "dist/opuix-${RELEASE_TAG}-android-arm64-v8a.apk" "dist/opuix-${RELEASE_TAG}-android-universal.apk"; do
+            echo "=== Verifying $APK ==="
+            CERT_OUT="$("$APKSIGNER" verify --verbose --print-certs "$APK")"
+            echo "$CERT_OUT"
+            if echo "$CERT_OUT" | grep -qi "Android Debug"; then
+              echo "ERROR: $APK signed with debug certificate!" >&2
+              exit 1
+            fi
+          done
 
       - name: Remove temporary keystore
         if: always()
@@ -166,7 +173,7 @@ jobs:
           - os: ubuntu-24.04
             label: Linux x64 (.deb + .tar.gz)
             arch: amd64
-          - os: macos-latest
+          - os: ubuntu-24.04
             label: macOS arm64 (.dmg)
             arch: arm64
     env:
@@ -180,7 +187,7 @@ jobs:
           persist-credentials: false
 
       - name: Exclude workspace & Gradle home from Windows Defender
-        if: runner.os == 'Windows'
+        if: matrix.arch == 'x64'
         continue-on-error: true
         shell: pwsh
         run: |
@@ -196,39 +203,116 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Package Windows (.msi + portable .zip, native bundle)
-        if: runner.os == 'Windows'
+      - name: Package Windows (.msi + portable .zip, ProGuard + zip-9 runtime)
+        if: matrix.arch == 'x64'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          ./gradlew :gallery:packageMsi :gallery:createDistributable -PopuixVersion="$env:RELEASE_VERSION" -PdesktopPackageVersion="$env:DESKTOP_PKG_VERSION" --no-daemon --stacktrace
-          $msi = Get-ChildItem "gallery/build/compose/binaries/main/msi" -File -Filter "*.msi" | Select-Object -First 1
+          ./gradlew :gallery:packageReleaseMsi :gallery:createReleaseDistributable -PopuixVersion="$env:RELEASE_VERSION" -PdesktopPackageVersion="$env:DESKTOP_PKG_VERSION" --no-daemon --stacktrace
+          $msi = Get-ChildItem "gallery/build/compose/binaries/main-release/msi" -File -Filter "*.msi" | Select-Object -First 1
           if (-not $msi) { throw "Windows MSI package not found" }
           Copy-Item $msi.FullName "dist/opuix-$env:RELEASE_TAG-windows-x64.msi"
-          $appDir = "gallery/build/compose/binaries/main/app/OpuixGallery"
-          Compress-Archive -Path "$appDir/*" -DestinationPath "dist/opuix-$env:RELEASE_TAG-windows-x64-portable.zip" -CompressionLevel Optimal -Force
+          $appDir = "gallery/build/compose/binaries/main-release/app/OpuixGallery"
+          $zipOut = Join-Path (Resolve-Path dist).Path "opuix-$env:RELEASE_TAG-windows-x64-portable.zip"
+          Push-Location $appDir
+          7z a -tzip -mx=9 -mfb=258 -mpass=15 "$zipOut" .
+          if ($LASTEXITCODE -ne 0) { throw "7z failed with exit code $LASTEXITCODE" }
+          Pop-Location
           Get-ChildItem dist | Format-Table Name, Length -AutoSize
 
-      - name: Package Linux (.deb + portable .tar.gz, native bundle)
-        if: runner.os == 'Linux'
+      - name: Package Linux (.deb + portable .tar.gz, ProGuard + zip-9 runtime)
+        if: matrix.arch == 'amd64'
         shell: bash
         run: |
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends fakeroot dpkg-dev rpm binutils xdg-utils
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends fakeroot dpkg-dev rpm binutils xdg-utils p7zip-full
           mkdir -p dist
-          ./gradlew :gallery:packageDeb :gallery:createDistributable -PopuixVersion="$RELEASE_VERSION" -PdesktopPackageVersion="$DESKTOP_PKG_VERSION" --no-daemon --stacktrace
-          DEB_SRC="$(find gallery/build/compose/binaries/main/deb -name '*.deb' | head -n 1)"
+          ./gradlew :gallery:packageReleaseDeb :gallery:createReleaseDistributable -PopuixVersion="$RELEASE_VERSION" -PdesktopPackageVersion="$DESKTOP_PKG_VERSION" --no-daemon --stacktrace
+          DEB_SRC="$(find gallery/build/compose/binaries/main-release/deb -name '*.deb' | head -n 1)"
           cp "$DEB_SRC" "dist/opuix-${RELEASE_TAG}-linux-amd64.deb"
-          GZIP=-9 tar -czf "dist/opuix-${RELEASE_TAG}-linux-x64-portable.tar.gz" -C gallery/build/compose/binaries/main/app OpuixGallery
+          find gallery/build/compose/binaries/main-release/app/OpuixGallery -type f \( -name '*.so' -o -name '*.so.*' \) -exec strip --strip-unneeded {} + || true
+          tar -cf - -C gallery/build/compose/binaries/main-release/app OpuixGallery | 7z a -tgzip -mx=9 -mfb=258 -mpass=15 -si "dist/opuix-${RELEASE_TAG}-linux-x64-portable.tar.gz"
           ls -lh dist
 
-      - name: Package macOS (.dmg, native bundle)
-        if: runner.os == 'macOS'
+      - name: Setup macOS Cross-Packaging Toolchain (Linux)
+        if: matrix.arch == 'arm64'
+        uses: ios-linux/darwinkit/actions/setup-toolchain@v1.1.11
+        with:
+          install_rcodesign: "true"
+          install_packaging_tools: "true"
+
+      - name: Setup macOS SDK (Apple CLT on Linux)
+        if: matrix.arch == 'arm64'
+        uses: ios-linux/darwinkit/actions/setup-apple-sdk@v1.1.11
+        with:
+          platform: macos
+          sdk_mode: apple-clt
+          accept_apple_clt_license: "true"
+          macos_deployment_target: "13.0"
+
+      - name: Cache Pinned macOS arm64 Temurin JDK 21
+        if: matrix.arch == 'arm64'
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/opuix-macos-jdk
+          key: opuix-macos-jdk-21.0.13.1_2-48067f2b
+
+      - name: Stage ProGuard App JARs & Assemble macOS arm64 .app Bundle
+        if: matrix.arch == 'arm64'
+        id: macos_bundle
         shell: bash
+        env:
+          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          MACOS_CERT_P12_PASSWORD: ${{ secrets.MACOS_CERT_P12_PASSWORD }}
+        run: |
+          ./gradlew :gallery:stageMacosArm64AppJars -PopuixVersion="$RELEASE_VERSION" -PdesktopPackageVersion="$DESKTOP_PKG_VERSION" --no-daemon --stacktrace
+          python3 tools/package_macos_dmg_linux.py \
+            --stage-dir gallery/build/macos-linux-stage \
+            --out-dir gallery/build/macos-linux-out \
+            --icon gallery/icons/OpuixGallery.icns \
+            --launcher-src tools/macos_jvm_launcher.c \
+            --entitlements tools/macos_entitlements.plist \
+            --jdk-cache-dir ~/.cache/opuix-macos-jdk
+          if [ -n "$MACOS_CERT_P12_BASE64" ]; then
+            echo "sign_mode=p12" >> "$GITHUB_OUTPUT"
+          else
+            echo "sign_mode=adhoc" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Sign & Package macOS arm64 UDIF .dmg (Linux)
+        if: matrix.arch == 'arm64'
+        id: package_macos
+        uses: ios-linux/darwinkit/actions/package-macos@v1.1.11
+        with:
+          app_name: OpuixGallery
+          volume_name: Opuix Gallery
+          bundle_id: com.nl8526.opuix.gallery
+          version: ${{ env.DESKTOP_PKG_VERSION }}
+          min_macos: "13.0"
+          app_bundle: gallery/build/macos-linux-out/OpuixGallery.app
+          out_dir: gallery/build/macos-linux-dmg
+          info_plist: gallery/build/macos-linux-out/Info.plist
+          entitlements: tools/macos_entitlements.plist
+          sign_mode: ${{ steps.macos_bundle.outputs.sign_mode }}
+          p12_base64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          p12_password: ${{ secrets.MACOS_CERT_P12_PASSWORD }}
+          make_dmg: "true"
+          make_pkg: "false"
+
+      - name: Export & Verify macOS arm64 .dmg
+        if: matrix.arch == 'arm64'
+        shell: bash
+        env:
+          DMG_OUT_PATH: ${{ steps.package_macos.outputs.dmg_path }}
         run: |
           mkdir -p dist
-          ./gradlew :gallery:packageDmg -PopuixVersion="$RELEASE_VERSION" -PdesktopPackageVersion="$DESKTOP_PKG_VERSION" --no-daemon --stacktrace
-          DMG_SRC="$(find gallery/build/compose/binaries/main/dmg -name '*.dmg' | head -n 1)"
+          DMG_SRC="${DMG_OUT_PATH}"
+          if [ -z "$DMG_SRC" ] || [ ! -f "$DMG_SRC" ]; then
+            DMG_SRC="$(find gallery/build/macos-linux-dmg -name '*.dmg' | head -n 1)"
+          fi
           cp "$DMG_SRC" "dist/opuix-${RELEASE_TAG}-macos-arm64.dmg"
+          python3 tools/package_macos_dmg_linux.py --verify-all \
+            --app gallery/build/macos-linux-out/OpuixGallery.app \
+            --dmg "dist/opuix-${RELEASE_TAG}-macos-arm64.dmg"
           ls -lh dist
 
       - uses: actions/upload-artifact@v7
@@ -259,12 +343,13 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Package WebAssembly Demo (.zip, -Oz compressed)
+      - name: Package WebAssembly Demo (.zip, -Oz + 7z ultra-deflate)
         shell: bash
         run: |
+          command -v 7z >/dev/null || (sudo apt-get update && sudo apt-get install -y --no-install-recommends p7zip-full)
           mkdir -p dist
           ./gradlew :gallery:wasmJsBrowserDistribution -PopuixVersion="$RELEASE_VERSION" -PwasmOptLevel=z --no-daemon --stacktrace
-          (cd gallery/build/dist/wasmJs/productionExecutable && zip -9 -qr "$GITHUB_WORKSPACE/dist/opuix-${RELEASE_TAG}-web-demo.zip" .)
+          (cd gallery/build/dist/wasmJs/productionExecutable && 7z a -tzip -mx=9 -mfb=258 -mpass=15 "$GITHUB_WORKSPACE/dist/opuix-${RELEASE_TAG}-web-demo.zip" .)
           ls -lh dist
 
       - uses: actions/upload-artifact@v7
@@ -298,9 +383,10 @@ jobs:
       - name: Test & Stage Maven Repository
         shell: bash
         run: |
+          command -v 7z >/dev/null || (sudo apt-get update && sudo apt-get install -y --no-install-recommends p7zip-full)
           mkdir -p dist
           ./gradlew :opuix:desktopTest :opuix:publishAllPublicationsToLocalStagingRepository -PopuixVersion="$RELEASE_VERSION" --no-daemon --stacktrace
-          (cd build/maven-repo && zip -9 -qr "$GITHUB_WORKSPACE/dist/opuix-${RELEASE_TAG}-maven-repo.zip" .)
+          (cd build/maven-repo && 7z a -tzip -mx=9 -mfb=258 -mpass=15 "$GITHUB_WORKSPACE/dist/opuix-${RELEASE_TAG}-maven-repo.zip" .)
           ls -lh dist
 
       - name: Publish to GitHub Packages on tag push

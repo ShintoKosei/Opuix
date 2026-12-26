@@ -3,23 +3,33 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
-    alias(libs.plugins.androidLibrary)
+    alias(libs.plugins.androidKotlinMultiplatformLibrary)
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
     `maven-publish`
 }
 
-val opuixVersion: String = providers.gradleProperty("opuixVersion").orElse("0.1.0").get()
+val opuixVersion: String = providers.gradleProperty("opuixVersion").orElse("0.1.1").get()
 
 group = "com.nl8526.opuix"
 version = opuixVersion
 
 kotlin {
-    androidTarget {
-        compilerOptions {
-            jvmTarget.set(JvmTarget.JVM_17)
+    withSourcesJar(true)
+
+    android {
+        namespace = "com.nl8526.opuix"
+        compileSdk {
+            version = release(37) {
+                minorApiLevel = 2
+            }
         }
-        publishLibraryVariants("release")
+        minSdk = 26
+        androidResources.enable = true
+        optimization {
+            consumerKeepRules.publish = true
+            consumerKeepRules.files.add(project.file("consumer-rules.pro"))
+        }
     }
 
     jvm("desktop") {
@@ -35,10 +45,10 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            api(compose.runtime)
-            api(compose.foundation)
-            api(compose.animation)
-            api(compose.ui)
+            api(libs.compose.runtime)
+            api(libs.compose.foundation)
+            api(libs.compose.animation)
+            api(libs.compose.ui)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
@@ -52,21 +62,8 @@ kotlin {
 
 composeCompiler {
     stabilityConfigurationFiles.add(layout.projectDirectory.file("stability_config.conf"))
-}
-
-android {
-    namespace = "com.nl8526.opuix"
-    compileSdk = 35
-
-    defaultConfig {
-        minSdk = 26
-        consumerProguardFiles("consumer-rules.pro")
-    }
-
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
+    includeSourceInformation.set(false)
+    includeTraceMarkers.set(false)
 }
 
 publishing {

@@ -4,6 +4,17 @@ All notable changes to **Opuix** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.1.1] - 2026-12-26
+
+### Changed
+
+- **Coupled Toolchain Upgrade**: Upgraded to AGP `9.5.3`, Kotlin `2.5.0`, Compose Multiplatform `1.13.0`, AndroidX Core `1.20.0`, and AndroidX Activity Compose `1.13.0` (`compileSdk = 37`, `targetSdk = 37`). Migrated `:opuix` and `:gallery` to `com.android.kotlin.multiplatform.library` and extracted the thin Android application shell into `:androidApp`. Grouped Gradle toolchain bumps in Dependabot.
+- **WebAssembly WOFF2 Variable Fonts & Module Split**: Migrated `:opuix` WebAssembly fonts to `.woff2` with variable-axis `Inter` and `JetBrains Mono` (`FontVariation.Settings`), and moved the optional Tier-2 GB2312 Level-1 CJK fallback out of `:opuix` into `:gallery` to drastically shrink both `:opuix` Maven/klib artifacts and WebAssembly downloads.
+- **Android APK Shrinking & ABI Split**: Enabled `en`/`zh` locale filtering, aggressive R8 packaging excludes, `-repackageclasses ''`, `Intrinsics`/`Log` side-effect stripping, and `arm64-v8a` + universal APK splits.
+- **Desktop Distribution Shrinking**: Split oversized `@Composable` bodies to re-enable ProGuard `7.10.0` shrinking & obfuscation, added `jlink --compress=zip-9`, stripped Kotlin metadata and foreign native binaries from packaged JARs with max deflate compression, and switched releases to `packageRelease*` + 7-Zip/UDZO level-9 compression.
+- **Web & Maven Bundle Shrinking**: Disabled production Webpack sourcemaps (`devtool = false`), enabled Binaryen `--strip-debug` / `--strip-producers` with `-Oz`, compacted static CJK font tables, and enabled 7-Zip level-9 deflate packaging.
+- **Linux-to-macOS ARM64 Cross-Packaging**: Replaced all `macos-*` CI runners with a deterministic `ubuntu-24.04` cross-packaging pipeline (`stageMacosArm64AppJars`, native arm64 C launcher, cross-linked Temurin 21 macOS runtime, intact `skiko-awt-runtime-macos-arm64`, `rcodesign`, and UDIF `.dmg` verification) while keeping local macOS `packageDmg`/`packageReleaseDmg` intact.
+
 ## [v0.1.0] - 2026-12-26
 
 ### Added
