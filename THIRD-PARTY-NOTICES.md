@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-Opuix incorporates the following open-source typography and icon assets under their respective licenses. Full license texts are bundled under [`opuix/THIRD_PARTY_LICENSES/`](opuix/THIRD_PARTY_LICENSES/).
+Opuix incorporates the following open-source typography, icon, and brand emblem geometry assets under their respective licenses. Full license texts are bundled under [`opuix/THIRD_PARTY_LICENSES/`](opuix/THIRD_PARTY_LICENSES/).
 
 ## Bundled Typography (SIL Open Font License 1.1)
 
@@ -17,6 +17,12 @@ Opuix incorporates the following open-source typography and icon assets under th
 | Asset | Source | License File |
 | :--- | :--- | :--- |
 | `OpuixIcons` (`20×20` outline / filled geometry) | **Fluent UI System Icons** | [`Fluent-MIT.txt`](opuix/THIRD_PARTY_LICENSES/Fluent-MIT.txt) |
+
+## Brand Emblem & Icon Geometry (Apache License 2.0)
+
+- **Assets**: `docs/public/logo.svg`, `OpuixBrandMark.kt`, Android adaptive launcher icon layers (`ic_launcher_*`), and Desktop/Web brand icon assets (`icon.png`, `logo.svg`).
+- **Upstream Source & Copyright (Apache-2.0 §4(c))**: [`compose-miuix-ui/miuix`](https://github.com/compose-miuix-ui/miuix) — Copyright 2025–2026, compose-miuix-ui contributors, licensed under the [Apache License, Version 2.0](LICENSE).
+- **Modification Notice (Apache-2.0 §4(b))**: Modified from upstream `compose-miuix-ui/miuix` hexagonal icon vector geometry (`viewBox="68.74 68.74 102.52 102.52"` / `240×240` monochrome path geometry) and raster foreground assets — recolored to Opuix's warm terracotta and parchment palette while preserving the original geometric paths.
 
 ## Project License
 
