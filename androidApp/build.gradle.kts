@@ -1,3 +1,4 @@
+import com.android.build.api.variant.FilterConfiguration
 import java.util.Properties
 
 plugins {
@@ -5,7 +6,8 @@ plugins {
     alias(libs.plugins.composeCompiler)
 }
 
-val opuixVersion: String = providers.gradleProperty("opuixVersion").orElse("0.1.2").get()
+val opuixVersion: String = providers.gradleProperty("opuixVersion").orElse("0.1.3").get()
+val baseVersionCode = 4
 
 dependencies {
     implementation(project(":gallery"))
@@ -30,7 +32,7 @@ android {
         applicationId = "com.nl8526.opuix.gallery"
         minSdk = 26
         targetSdk = 37
-        versionCode = 3
+        versionCode = baseVersionCode
         versionName = opuixVersion
     }
 
@@ -42,7 +44,7 @@ android {
         abi {
             isEnable = true
             reset()
-            include("arm64-v8a")
+            include("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
             isUniversalApk = true
         }
     }
@@ -125,8 +127,22 @@ android {
     }
 }
 
+val abiVersionOffsets = mapOf(
+    "armeabi-v7a" to 1,
+    "x86" to 2,
+    "x86_64" to 3,
+    "arm64-v8a" to 4,
+)
+
 androidComponents {
     onVariants(selector().withBuildType("release")) { variant ->
         variant.packaging.resources.excludes.add("**")
+        variant.outputs.forEach { output ->
+            val abiName = output.filters.find {
+                it.filterType == FilterConfiguration.FilterType.ABI
+            }?.identifier
+            val abiOffset = abiName?.let { abiVersionOffsets[it] } ?: 0
+            output.versionCode.set(baseVersionCode * 10 + abiOffset)
+        }
     }
 }

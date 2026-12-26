@@ -28,7 +28,7 @@ Then declare the dependency in your module's `build.gradle.kts`:
 
 ```kotlin
 dependencies {
-    implementation("com.nl8526.opuix:opuix:0.1.2")
+    implementation("com.nl8526.opuix:opuix:0.1.3")
 }
 ```
 
@@ -97,16 +97,29 @@ fun App() {
 
 ## Running the Showcase Gallery
 
-### Prebuilt Release Artifacts
+### Prebuilt Release Artifacts (`v0.1.3`)
+
+| Platform / Target | Release Asset | Notes |
+| :--- | :--- | :--- |
+| **Android (`arm64-v8a`)** | `opuix-v0.1.3-android-arm64-v8a.apk` | Recommended for modern 64-bit ARM devices (`versionCode` `44`) |
+| **Android (`armeabi-v7a`)** | `opuix-v0.1.3-android-armeabi-v7a.apk` | 32-bit ARM Android devices (`versionCode` `41`) |
+| **Android (`x86_64`)** | `opuix-v0.1.3-android-x86_64.apk` | 64-bit x86 emulators & Chromebooks (`versionCode` `43`) |
+| **Android (`x86`)** | `opuix-v0.1.3-android-x86.apk` | 32-bit x86 emulators & legacy devices (`versionCode` `42`) |
+| **Android (`universal`)** | `opuix-v0.1.3-android-universal.apk` | Universal multi-ABI fallback APK (`versionCode` `40`) |
+| **Windows (`x64`)** | `opuix-v0.1.3-windows-x64.jar` | Slim runnable Fat JAR (`java -jar`, requires JDK 17+) |
+| **Linux (`x64`)** | `opuix-v0.1.3-linux-x64.jar` | Slim runnable Fat JAR (`java -jar`, requires JDK 17+) |
+| **macOS (`arm64`)** | `opuix-v0.1.3-macos-arm64.dmg` | Native Kotlin/Native Apple Silicon app (`< 15 MiB`, zero JVM required) |
+| **Web (`wasmJs`)** | `opuix-v0.1.3-web-demo.zip` | Static WebAssembly browser demo bundle |
+| **Library (Maven)** | `opuix-v0.1.3-maven-repo.zip` | Offline Maven repository (`android`, `desktop`, `macosArm64`, `wasmJs`) |
 
 ```bash
 # Windows x64 slim runnable Fat JAR (requires JDK 17+)
-java -jar opuix-v0.1.2-windows-x64.jar
+java -jar opuix-v0.1.3-windows-x64.jar
 
 # Linux x64 slim runnable Fat JAR (requires JDK 17+)
-java -jar opuix-v0.1.2-linux-x64.jar
+java -jar opuix-v0.1.3-linux-x64.jar
 
-# macOS Apple Silicon (arm64): mount opuix-v0.1.2-macos-arm64.dmg (native binary, zero JVM required)
+# macOS Apple Silicon (arm64): mount opuix-v0.1.3-macos-arm64.dmg (native binary, zero JVM required)
 ```
 
 ### Building from Source

@@ -85,7 +85,7 @@ includeBuild("../Opuix") {
 
 // build.gradle.kts
 dependencies {
-    implementation("com.nl8526.opuix:opuix:0.1.2")
+    implementation("com.nl8526.opuix:opuix:0.1.3")
 }
 ```
 
@@ -99,16 +99,29 @@ dependencies {
 
 ## 运行交互式展厅 (`:gallery` 与 `:androidApp`)
 
-### 直接运行 Release 发行包
+### 直接运行 Release 发行包（`v0.1.3`）
+
+| 平台 / 架构 | Release 发行文件 | 说明 |
+| :--- | :--- | :--- |
+| **Android (`arm64-v8a`)** | `opuix-v0.1.3-android-arm64-v8a.apk` | 主流 64 位 ARM 手机与平板推荐（`versionCode` `44`） |
+| **Android (`armeabi-v7a`)** | `opuix-v0.1.3-android-armeabi-v7a.apk` | 32 位 ARM Android 设备（`versionCode` `41`） |
+| **Android (`x86_64`)** | `opuix-v0.1.3-android-x86_64.apk` | 64 位 x86 模拟器与平板（`versionCode` `43`） |
+| **Android (`x86`)** | `opuix-v0.1.3-android-x86.apk` | 32 位 x86 模拟器与旧设备（`versionCode` `42`） |
+| **Android (`universal`)** | `opuix-v0.1.3-android-universal.apk` | 全架构通用安装包（`versionCode` `40`） |
+| **Windows (`x64`)** | `opuix-v0.1.3-windows-x64.jar` | 极简可执行 Fat JAR（`java -jar`，需本机 JDK 17+） |
+| **Linux (`x64`)** | `opuix-v0.1.3-linux-x64.jar` | 极简可执行 Fat JAR（`java -jar`，需本机 JDK 17+） |
+| **macOS (`arm64`)** | `opuix-v0.1.3-macos-arm64.dmg` | Apple Silicon 原生 Kotlin/Native 镜像（`< 15 MiB`，无需 JDK） |
+| **Web (`wasmJs`)** | `opuix-v0.1.3-web-demo.zip` | 静态 WebAssembly 演示包（同步部署于 `/demo/`） |
+| **组件库 (Maven)** | `opuix-v0.1.3-maven-repo.zip` | 离线 Maven 仓库（含 `android` / `desktop` / `macosArm64` / `wasmJs`） |
 
 ```bash
 # Windows x64 极简可执行 Fat JAR（需本机 JDK 17+）
-java -jar opuix-v0.1.2-windows-x64.jar
+java -jar opuix-v0.1.3-windows-x64.jar
 
 # Linux x64 极简可执行 Fat JAR（需本机 JDK 17+）
-java -jar opuix-v0.1.2-linux-x64.jar
+java -jar opuix-v0.1.3-linux-x64.jar
 
-# macOS Apple Silicon (arm64)：挂载 opuix-v0.1.2-macos-arm64.dmg（Kotlin/Native 原生二进制，无需 JDK）
+# macOS Apple Silicon (arm64)：挂载 opuix-v0.1.3-macos-arm64.dmg（Kotlin/Native 原生二进制，无需 JDK）
 ```
 
 ### 从源码构建

@@ -75,7 +75,7 @@ jobs:
           PY
 
   android:
-    name: Android APKs (arm64-v8a + Universal)
+    name: Android APKs (5-ABI Split + Universal)
     needs: [meta]
     runs-on: ubuntu-24.04
     env:
@@ -109,7 +109,7 @@ jobs:
             echo "has_keystore=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Build Android Release APKs (R8 + Resource Shrinking + arm64-v8a/Universal Split)
+      - name: Build Android Release APKs (R8 + Resource Shrinking + 5-ABI Split)
         shell: bash
         env:
           KEYSTORE_PATH: ${{ steps.keystore.outputs.has_keystore == 'true' && format('{0}/opuix-release.jks', runner.temp) || '' }}
@@ -119,19 +119,20 @@ jobs:
         run: |
           mkdir -p dist
           ./gradlew :androidApp:assembleRelease -PopuixVersion="$RELEASE_VERSION" -PenableR8=true --no-daemon --stacktrace
-          APK_ARM64_SRC="$(find androidApp/build/outputs/apk/release -name '*arm64-v8a*.apk' | head -n 1)"
-          APK_UNIV_SRC="$(find androidApp/build/outputs/apk/release -name '*universal*.apk' | head -n 1)"
-          if [ "${{ steps.keystore.outputs.has_keystore }}" = "true" ]; then
-            APK_ARM64_OUT="dist/opuix-${RELEASE_TAG}-android-arm64-v8a.apk"
-            APK_UNIV_OUT="dist/opuix-${RELEASE_TAG}-android-universal.apk"
-          else
-            APK_ARM64_OUT="dist/opuix-${RELEASE_TAG}-android-arm64-v8a-unsigned.apk"
-            APK_UNIV_OUT="dist/opuix-${RELEASE_TAG}-android-universal-unsigned.apk"
-          fi
-          cp "$APK_ARM64_SRC" "$APK_ARM64_OUT"
-          cp "$APK_UNIV_SRC" "$APK_UNIV_OUT"
-          test -s "$APK_ARM64_OUT"
-          test -s "$APK_UNIV_OUT"
+          for ABI in arm64-v8a armeabi-v7a x86_64 x86 universal; do
+            mapfile -t MATCHES < <(find androidApp/build/outputs/apk/release -maxdepth 1 -type f -name "*-${ABI}-*.apk" | sort)
+            if [ "${#MATCHES[@]}" -ne 1 ]; then
+              echo "ERROR: Expected exactly 1 APK for ABI '${ABI}', found ${#MATCHES[@]}: ${MATCHES[*]}" >&2
+              exit 1
+            fi
+            if [ "${{ steps.keystore.outputs.has_keystore }}" = "true" ]; then
+              OUT_APK="dist/opuix-${RELEASE_TAG}-android-${ABI}.apk"
+            else
+              OUT_APK="dist/opuix-${RELEASE_TAG}-android-${ABI}-unsigned.apk"
+            fi
+            cp "${MATCHES[0]}" "$OUT_APK"
+            test -s "$OUT_APK"
+          done
           ls -lh dist
 
       - name: Verify release APK signatures with apksigner
@@ -139,7 +140,8 @@ jobs:
         shell: bash
         run: |
           APKSIGNER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner | sort -V | tail -n 1)"
-          for APK in "dist/opuix-${RELEASE_TAG}-android-arm64-v8a.apk" "dist/opuix-${RELEASE_TAG}-android-universal.apk"; do
+          for ABI in arm64-v8a armeabi-v7a x86_64 x86 universal; do
+            APK="dist/opuix-${RELEASE_TAG}-android-${ABI}.apk"
             echo "=== Verifying $APK ==="
             CERT_OUT="$("$APKSIGNER" verify --verbose --print-certs "$APK")"
             echo "$CERT_OUT"
@@ -222,104 +224,74 @@ jobs:
           python3 tools/package_desktop_fat_jar.py --target linux-x64 --out "dist/opuix-${RELEASE_TAG}-linux-x64.jar" --verify
           ls -lh dist
 
-      - name: Setup macOS Cross-Link Toolchain (Linux)
-        if: matrix.arch == 'arm64'
-        uses: ios-linux/darwinkit/actions/setup-toolchain@v1.2.6
-        with:
-          install_xtool: "false"
-          install_rcodesign: "true"
-          install_packaging_tools: "true"
-
-      - name: Setup macOS SDK & CLT Swift Resources (Linux)
-        if: matrix.arch == 'arm64'
-        uses: ios-linux/darwinkit/actions/setup-apple-sdk@v1.2.6
-        with:
-          platform: macos
-          sdk_mode: apple-clt
-          accept_apple_clt_license: "true"
-          install_swift: "true"
-          macos_deployment_target: "13.0"
-
-      - name: Cache Kotlin/Native 2.5.0 Linux -> macOS arm64 Overlay
+      - name: Cache macOS Cross SDK & Konan
         if: matrix.arch == 'arm64'
         uses: actions/cache@v6
         with:
-          path: ~/.cache/kn-linux-macos-2.5.0
-          key: kn-linux-macos-2.5.0-${{ hashFiles('tools/kotlin_linux_macos_arm64/kotlin-2.5.0.patch', 'tools/kotlin_linux_macos_arm64/xtool-libclang.patch', 'tools/kotlin_linux_macos_arm64/release-maven.sha256', 'tools/kotlin_linux_macos_arm64/public-tool-inputs/kotlin-2.5.0.sha256') }}
+          path: |
+            /tmp/macos-cross-sdk-cache
+            ~/.konan
+          key: macos-cross-v1-${{ runner.os }}-${{ runner.arch }}-kn-2.5.0-cmp-1.13.0
+          restore-keys: |
+            macos-cross-v1-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: Provision Kotlin/Native Linux -> macOS arm64 Overlay
+      - name: Setup macOS Cross-Link Toolchain & SDK (Linux)
         if: matrix.arch == 'arm64'
-        shell: bash
-        run: |
-          if ! command -v ld64.lld >/dev/null 2>&1 && ! command -v ld64.lld-18 >/dev/null 2>&1; then
-            sudo apt-get update && sudo apt-get install -y --no-install-recommends lld llvm
-          fi
-          if ! command -v llvm-strip >/dev/null 2>&1 && ! command -v llvm-strip-18 >/dev/null 2>&1; then
-            sudo apt-get update && sudo apt-get install -y --no-install-recommends llvm
-          fi
-          python3 tools/kotlin_linux_macos_arm64/setup_linux_macos_overlay.py \
-            --work-dir "$HOME/.cache/kn-linux-macos-2.5.0" \
-            --kotlin-version 2.5.0 \
-            --target macos_arm64 \
-            --min-macos 13.0 \
-            --archive-cache-dir "$RUNNER_TEMP/kn-release-archives-2.5.0" \
-            --write-env "$GITHUB_ENV"
+        uses: ShintoKosei/macos-cross-action/actions/setup@v1
+        with:
+          accept-apple-sdk-license: "true"
+          sdk-cache-dir: "/tmp/macos-cross-sdk-cache"
+          deployment-target: "13.0"
 
-      - name: Cross-Link Native macOS arm64 Binary & Assemble .app Bundle
+      - name: Setup Kotlin/Native macOS arm64 Cross-Linking
         if: matrix.arch == 'arm64'
-        id: macos_bundle
+        id: kn
+        uses: ShintoKosei/macos-cross-action/actions/setup-kotlin-native@v1
+        with:
+          kotlin-version: "2.5.0"
+          compose-version: "1.13.0"
+          targets: "macos_arm64"
+
+      - name: Cross-Link Native macOS arm64 Binary & Resolve Signing Identity
+        if: matrix.arch == 'arm64'
+        id: macos_link
         shell: bash
         env:
           MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
-          MACOS_CERT_P12_PASSWORD: ${{ secrets.MACOS_CERT_P12_PASSWORD }}
         run: |
-          python3 tools/kotlin_linux_macos_arm64/scripts/native_tool.py gradle \
-            ./gradlew :gallery:linkReleaseExecutableMacosArm64 -PopuixVersion="$RELEASE_VERSION" -PdesktopPackageVersion="$DESKTOP_PKG_VERSION" --stacktrace
-          python3 tools/package_macos_dmg_linux.py \
-            --bin-dir gallery/build/bin/macosArm64/releaseExecutable \
-            --app-name OpuixGallery \
-            --display-name "Opuix Gallery" \
-            --volume-name "Opuix Gallery" \
-            --bundle-id com.nl8526.opuix.gallery \
-            --version "$DESKTOP_PKG_VERSION" \
-            --min-macos 13.0 \
-            --out-dir gallery/build/macos-linux-out \
-            --icon gallery/icons/OpuixGallery.icns \
-            --resource-dir font=opuix/src/desktopMain/resources/font \
-            --plist-key NSHighResolutionCapable=true \
-            --plist-key NSSupportsAutomaticGraphicsSwitching=true
+          ./gradlew --init-script "$KMP_MACOS_INIT_GRADLE" --no-daemon :gallery:linkReleaseExecutableMacosArm64 -PopuixVersion="$RELEASE_VERSION" -PdesktopPackageVersion="$DESKTOP_PKG_VERSION" --stacktrace
           if [ -n "$MACOS_CERT_P12_BASE64" ]; then
-            echo "sign_mode=p12" >> "$GITHUB_OUTPUT"
+            echo "identity=Developer ID Application" >> "$GITHUB_OUTPUT"
           else
-            echo "sign_mode=adhoc" >> "$GITHUB_OUTPUT"
+            echo "identity=adhoc" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Sign & Package macOS arm64 UDIF .dmg (Linux)
+      - name: Package & Sign Native macOS arm64 .app & UDIF .dmg
         if: matrix.arch == 'arm64'
         id: package_macos
-        uses: ios-linux/darwinkit/actions/package-macos@v1.2.6
+        uses: ShintoKosei/macos-cross-action/actions/package@v1
         with:
-          app_name: OpuixGallery
-          volume_name: Opuix Gallery
-          bundle_id: com.nl8526.opuix.gallery
+          app-name: "OpuixGallery"
+          bundle-id: "com.nl8526.opuix.gallery"
           version: ${{ env.DESKTOP_PKG_VERSION }}
-          min_macos: "13.0"
-          app_bundle: gallery/build/macos-linux-out/OpuixGallery.app
-          out_dir: gallery/build/macos-linux-dmg
-          info_plist: gallery/build/macos-linux-out/Info.plist
-          entitlements: tools/macos_entitlements.plist
-          sign_mode: ${{ steps.macos_bundle.outputs.sign_mode }}
-          p12_base64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
-          p12_password: ${{ secrets.MACOS_CERT_P12_PASSWORD }}
-          make_dmg: "true"
-          make_pkg: "false"
+          short-version: ${{ env.RELEASE_VERSION }}
+          min-macos-version: "13.0"
+          arm64-binary: "gallery/build/bin/macosArm64/releaseExecutable/OpuixGallery.kexe"
+          icon-path: "gallery/icons/OpuixGallery.icns"
+          resources-dir: "opuix/src/desktopMain/resources"
+          entitlements-path: "tools/macos_entitlements.plist"
+          strip-symbols: "true"
+          codesign-identity: ${{ steps.macos_link.outputs.identity }}
+          p12-base64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          p12-password: ${{ secrets.MACOS_CERT_P12_PASSWORD }}
+          output-dir: "gallery/build/macos-linux-dmg"
 
       - name: Export, Verify & Summarize Native macOS arm64 .dmg
         if: matrix.arch == 'arm64'
         shell: bash
         env:
-          APP_OUT_PATH: ${{ steps.package_macos.outputs.app_bundle }}
-          DMG_OUT_PATH: ${{ steps.package_macos.outputs.dmg_path }}
+          APP_OUT_PATH: ${{ steps.package_macos.outputs.app-path }}
+          DMG_OUT_PATH: ${{ steps.package_macos.outputs.dmg-arm64-path }}
         run: |
           mkdir -p dist
           DMG_SRC="${DMG_OUT_PATH}"
@@ -327,14 +299,12 @@ jobs:
             DMG_SRC="$(find gallery/build/macos-linux-dmg -name '*.dmg' | head -n 1)"
           fi
           APP_SRC="${APP_OUT_PATH:-gallery/build/macos-linux-dmg/OpuixGallery.app}"
-          if [ ! -d "$APP_SRC" ]; then
-            APP_SRC="gallery/build/macos-linux-out/OpuixGallery.app"
-          fi
           cp "$DMG_SRC" "dist/opuix-${RELEASE_TAG}-macos-arm64.dmg"
-          python3 tools/package_macos_dmg_linux.py --verify-all \
+          python3 tools/verify_macos_dmg.py \
             --app "$APP_SRC" \
             --dmg "dist/opuix-${RELEASE_TAG}-macos-arm64.dmg" \
-            --expect-resource OpuixGallery.icns \
+            --max-dmg-mib 15.0 \
+            --expect-resource AppIcon.icns \
             --expect-resource font/opuix_sans_var.ttf \
             --expect-resource font/opuix_sans_italic_var.ttf \
             --expect-resource font/opuix_serif_var.ttf \

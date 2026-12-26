@@ -173,99 +173,68 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Setup macOS Cross-Link Toolchain (Linux)
-        uses: ios-linux/darwinkit/actions/setup-toolchain@v1.2.6
-        with:
-          install_xtool: "false"
-          install_rcodesign: "true"
-          install_packaging_tools: "true"
-
-      - name: Setup macOS SDK & CLT Swift Resources (Linux)
-        uses: ios-linux/darwinkit/actions/setup-apple-sdk@v1.2.6
-        with:
-          platform: macos
-          sdk_mode: apple-clt
-          accept_apple_clt_license: "true"
-          install_swift: "true"
-          macos_deployment_target: "13.0"
-
-      - name: Cache Kotlin/Native 2.5.0 Linux -> macOS arm64 Overlay
+      - name: Cache macOS Cross SDK & Konan
         uses: actions/cache@v6
         with:
-          path: ~/.cache/kn-linux-macos-2.5.0
-          key: kn-linux-macos-2.5.0-${{ hashFiles('tools/kotlin_linux_macos_arm64/kotlin-2.5.0.patch', 'tools/kotlin_linux_macos_arm64/xtool-libclang.patch', 'tools/kotlin_linux_macos_arm64/release-maven.sha256', 'tools/kotlin_linux_macos_arm64/public-tool-inputs/kotlin-2.5.0.sha256') }}
+          path: |
+            /tmp/macos-cross-sdk-cache
+            ~/.konan
+          key: macos-cross-v1-${{ runner.os }}-${{ runner.arch }}-kn-2.5.0-cmp-1.13.0
+          restore-keys: |
+            macos-cross-v1-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: Provision Kotlin/Native Linux -> macOS arm64 Overlay
-        shell: bash
-        run: |
-          if ! command -v ld64.lld >/dev/null 2>&1 && ! command -v ld64.lld-18 >/dev/null 2>&1; then
-            sudo apt-get update && sudo apt-get install -y --no-install-recommends lld llvm
-          fi
-          if ! command -v llvm-strip >/dev/null 2>&1 && ! command -v llvm-strip-18 >/dev/null 2>&1; then
-            sudo apt-get update && sudo apt-get install -y --no-install-recommends llvm
-          fi
-          python3 tools/kotlin_linux_macos_arm64/setup_linux_macos_overlay.py \
-            --work-dir "$HOME/.cache/kn-linux-macos-2.5.0" \
-            --kotlin-version 2.5.0 \
-            --target macos_arm64 \
-            --min-macos 13.0 \
-            --archive-cache-dir "$RUNNER_TEMP/kn-release-archives-2.5.0" \
-            --write-env "$GITHUB_ENV"
-
-      - name: Cross-Link Native macOS arm64 Binary & Assemble .app
-        shell: bash
-        run: |
-          python3 tools/kotlin_linux_macos_arm64/scripts/native_tool.py gradle \
-            ./gradlew :gallery:linkReleaseExecutableMacosArm64 --stacktrace
-          python3 tools/package_macos_dmg_linux.py \
-            --bin-dir gallery/build/bin/macosArm64/releaseExecutable \
-            --app-name OpuixGallery \
-            --display-name "Opuix Gallery" \
-            --volume-name "Opuix Gallery" \
-            --bundle-id com.nl8526.opuix.gallery \
-            --version 1.1.2 \
-            --min-macos 13.0 \
-            --out-dir gallery/build/macos-linux-out \
-            --icon gallery/icons/OpuixGallery.icns \
-            --resource-dir font=opuix/src/desktopMain/resources/font \
-            --plist-key NSHighResolutionCapable=true \
-            --plist-key NSSupportsAutomaticGraphicsSwitching=true
-
-      - name: Sign & Package macOS arm64 UDIF .dmg (Linux)
-        id: package_macos
-        uses: ios-linux/darwinkit/actions/package-macos@v1.2.6
+      - name: Setup macOS Cross-Link Toolchain & SDK (Linux)
+        uses: ShintoKosei/macos-cross-action/actions/setup@v1
         with:
-          app_name: OpuixGallery
-          volume_name: Opuix Gallery
-          bundle_id: com.nl8526.opuix.gallery
-          version: "1.1.2"
-          min_macos: "13.0"
-          app_bundle: gallery/build/macos-linux-out/OpuixGallery.app
-          out_dir: gallery/build/macos-linux-dmg
-          info_plist: gallery/build/macos-linux-out/Info.plist
-          entitlements: tools/macos_entitlements.plist
-          sign_mode: adhoc
-          make_dmg: "true"
-          make_pkg: "false"
+          accept-apple-sdk-license: "true"
+          sdk-cache-dir: "/tmp/macos-cross-sdk-cache"
+          deployment-target: "13.0"
+
+      - name: Setup Kotlin/Native macOS arm64 Cross-Linking
+        id: kn
+        uses: ShintoKosei/macos-cross-action/actions/setup-kotlin-native@v1
+        with:
+          kotlin-version: "2.5.0"
+          compose-version: "1.13.0"
+          targets: "macos_arm64"
+
+      - name: Cross-Link Native macOS arm64 Executable
+        shell: bash
+        run: ./gradlew --init-script "$KMP_MACOS_INIT_GRADLE" --no-daemon :gallery:linkReleaseExecutableMacosArm64 --stacktrace
+
+      - name: Package & Ad-Hoc Sign Native macOS arm64 .app & UDIF .dmg
+        id: package_macos
+        uses: ShintoKosei/macos-cross-action/actions/package@v1
+        with:
+          app-name: "OpuixGallery"
+          bundle-id: "com.nl8526.opuix.gallery"
+          version: "1.1.3"
+          short-version: "0.1.3"
+          min-macos-version: "13.0"
+          arm64-binary: "gallery/build/bin/macosArm64/releaseExecutable/OpuixGallery.kexe"
+          icon-path: "gallery/icons/OpuixGallery.icns"
+          resources-dir: "opuix/src/desktopMain/resources"
+          entitlements-path: "tools/macos_entitlements.plist"
+          strip-symbols: "true"
+          codesign-identity: "adhoc"
+          output-dir: "gallery/build/macos-linux-dmg"
 
       - name: Verify Native macOS arm64 .app & .dmg Assertions
         shell: bash
         env:
-          APP_OUT_PATH: ${{ steps.package_macos.outputs.app_bundle }}
-          DMG_OUT_PATH: ${{ steps.package_macos.outputs.dmg_path }}
+          APP_OUT_PATH: ${{ steps.package_macos.outputs.app-path }}
+          DMG_OUT_PATH: ${{ steps.package_macos.outputs.dmg-arm64-path }}
         run: |
           DMG_SRC="${DMG_OUT_PATH}"
           if [ -z "$DMG_SRC" ] || [ ! -f "$DMG_SRC" ]; then
             DMG_SRC="$(find gallery/build/macos-linux-dmg -name '*.dmg' | head -n 1)"
           fi
           APP_SRC="${APP_OUT_PATH:-gallery/build/macos-linux-dmg/OpuixGallery.app}"
-          if [ ! -d "$APP_SRC" ]; then
-            APP_SRC="gallery/build/macos-linux-out/OpuixGallery.app"
-          fi
-          python3 tools/package_macos_dmg_linux.py --verify-all \
+          python3 tools/verify_macos_dmg.py \
             --app "$APP_SRC" \
             --dmg "$DMG_SRC" \
-            --expect-resource OpuixGallery.icns \
+            --max-dmg-mib 15.0 \
+            --expect-resource AppIcon.icns \
             --expect-resource font/opuix_sans_var.ttf \
             --expect-resource font/opuix_sans_italic_var.ttf \
             --expect-resource font/opuix_serif_var.ttf \

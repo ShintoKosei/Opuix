@@ -4,6 +4,18 @@ All notable changes to **Opuix** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.1.3] - 2026-12-27
+
+### Changed / 变更
+
+- **Migrated Linux-to-macOS Cross-Linking to `ShintoKosei/macos-cross-action@v1` / 迁移至 `ShintoKosei/macos-cross-action@v1`**：Replaced the vendored `tools/kotlin_linux_macos_arm64/` Konan overlay, `tools/package_macos_dmg_linux.py`, and `ios-linux/darwinkit` workflow actions with the standalone 3-stage `ShintoKosei/macos-cross-action@v1` (`setup`, `setup-kotlin-native`, `package`) on `ubuntu-24.04`, backed by the dedicated `tools/verify_macos_dmg.py` verifier (`< 15.0 MiB` cap, Mach-O ARM64 + `LC_CODE_SIGNATURE` + `AppIcon.icns` + 6-font checks) with zero `macos-*` runners.
+  - 移除仓库内嵌的 `tools/kotlin_linux_macos_arm64/` 补丁层、`tools/package_macos_dmg_linux.py` 及 `ios-linux/darwinkit` 依赖，全面接入独立的 `ShintoKosei/macos-cross-action@v1`（`setup` / `setup-kotlin-native` / `package`）三段式跨平台交叉构建流程，并改由轻量专用的 `tools/verify_macos_dmg.py` 执行严格校验。
+
+### Added / 新增
+
+- **Android 5-APK Full ABI R8 Splits / Android 全架构五包 ABI 拆分**：Expanded `:androidApp` release splits to publish all 5 signed, R8-shrunk APKs — `arm64-v8a` (`versionCode` `44`), `x86_64` (`43`), `x86` (`42`), `armeabi-v7a` (`41`), and `universal` (`40`) — with monotonic per-ABI `versionCode` offsets and `apksigner` certificate verification across all 5 artifacts.
+  - `:androidApp` 正式支持全部 5 份 R8 压缩签名 APK（`arm64-v8a`、`armeabi-v7a`、`x86_64`、`x86`、`universal`），并按单调递增规则分配各架构独立 `versionCode`（`40`–`44`），发布流水线逐包校验签名证书。
+
 ## [v0.1.2] - 2026-12-27
 
 ### Added

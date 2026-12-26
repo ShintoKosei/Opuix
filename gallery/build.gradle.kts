@@ -17,7 +17,7 @@ plugins {
     alias(libs.plugins.composeCompiler)
 }
 
-val desktopPackageVersion: String = providers.gradleProperty("desktopPackageVersion").orElse("1.1.2").get()
+val desktopPackageVersion: String = providers.gradleProperty("desktopPackageVersion").orElse("1.1.3").get()
 
 kotlin {
     android {

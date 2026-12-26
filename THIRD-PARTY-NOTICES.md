@@ -24,12 +24,6 @@ Opuix incorporates the following open-source typography, icon, and brand emblem 
 - **Upstream Source & Copyright (Apache-2.0 §4(c))**: [`compose-miuix-ui/miuix`](https://github.com/compose-miuix-ui/miuix) — Copyright 2025–2026, compose-miuix-ui contributors, licensed under the [Apache License, Version 2.0](LICENSE).
 - **Modification Notice (Apache-2.0 §4(b))**: Modified from upstream `compose-miuix-ui/miuix` hexagonal icon vector geometry (`viewBox="68.74 68.74 102.52 102.52"` / `240×240` monochrome path geometry) and raster foreground assets — recolored to Opuix's warm terracotta and parchment palette while preserving the original geometric paths.
 
-## Linux-to-macOS Cross-Linking Tooling (Apache License 2.0)
-
-- **Assets**: `tools/kotlin_linux_macos_arm64/` (Kotlin/Native Linux-hosted Apple cross-linking patch compiler, linker wrapper, and overlay setup scripts).
-- **Upstream Source & Copyright (Apache-2.0 §4(c))**: [`ios-linux/darwinkit`](https://github.com/ios-linux/darwinkit) (`v1.2.6`), licensed under the [Apache License, Version 2.0](LICENSE).
-- **Modification Notice (Apache-2.0 §4(b))**: Adapted and extended from upstream `ios-linux/darwinkit` Kotlin/Native cross-compilation overlay tooling to support standalone Linux-hosted `macos_arm64` compilation and linking.
-
 ## Project License
 
 Original code, design tokens, showcase gallery, and documentation in this repository are licensed under the [Apache License, Version 2.0](LICENSE).
