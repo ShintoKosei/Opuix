@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="theme-color" content="#D97757" />
+  <title>Opuix Gallery — Live Web Demo</title>
+  <link rel="icon" type="image/svg+xml" href="./logo.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script>
+    (function () {
+      var origFetch = window.fetch;
+      var loaded = 0;
+      var total = 0;
+      var sawLength = false;
+      var shown = 0;
+      var target = 0;
+      var done = false;
+      var indeterminate = false;
+
+      function shouldTrack(url) {
+        return /\.(wasm|mjs|ttf)(\?|#|$)/.test(url) && !/cjk_sans_full/.test(url);
+      }
+
+      function tick() {
+        if (done) return;
+        var root = document.getElementById('loading');
+        if (!root) { done = true; return; }
+        var fill = document.getElementById('loading-bar-fill');
+        var pct = document.getElementById('loading-percent');
+        if (sawLength && total > 0) {
+          var frac = Math.min(1, loaded / total);
+          if (frac > target) target = frac;
+        }
+        shown += (target - shown) * 0.14;
+        if (!indeterminate) {
+          if (target >= 1 && shown >= 0.992) {
+            if (fill) fill.style.width = '100%';
+            if (pct) pct.textContent = '100%';
+            indeterminate = true;
+            setTimeout(function () {
+              if (root) root.classList.add('indeterminate');
+            }, 180);
+          } else {
+            if (fill) fill.style.width = (shown * 100).toFixed(1) + '%';
+            if (pct) pct.textContent = Math.round(shown * 100) + '%';
+          }
+        }
+        requestAnimationFrame(tick);
+      }
+
+      window.fetch = function (input, init) {
+        var url = typeof input === 'string' ? input : (input && input.url) || '';
+        if (!url || !shouldTrack(url)) return origFetch(input, init);
+        return origFetch(input, init).then(function (resp) {
+          try {
+            if (!resp || !resp.body || !resp.ok) return resp;
+            var len = resp.headers.get('content-length');
+            if (len) {
+              total += parseInt(len, 10) || 0;
+              sawLength = true;
+            }
+            var reader = resp.body.getReader();
+            var stream = new ReadableStream({
+              start: function (controller) {
+                function pump() {
+                  reader.read().then(function (r) {
+                    if (r.done) { controller.close(); return; }
+                    loaded += r.value.byteLength;
+                    controller.enqueue(r.value);
+                    pump();
+                  }).catch(function (err) { controller.error(err); });
+                }
+                pump();
+              }
+            });
+            return new Response(stream, {
+              status: resp.status,
+              statusText: resp.statusText,
+              headers: resp.headers
+            });
+          } catch (e) {
+            return resp;
+          }
+        });
+      };
+
+      requestAnimationFrame(tick);
+    })();
+  </script>
+</head>
+<body>
+  <div id="loading" role="status" aria-live="polite">
+    <div id="loading-card">
+      <img id="loading-logo" src="./logo.svg" alt="Opuix" />
+      <div id="loading-title">Opuix Gallery</div>
+      <div class="loading-bar">
+        <div id="loading-bar-fill"></div>
+      </div>
+      <div class="loading-status">
+        <span>Loading WebAssembly runtime…</span>
+        <span id="loading-percent">0%</span>
+      </div>
+    </div>
+  </div>
+  <div id="composeApp"></div>
+  <script type="application/javascript" src="./opuix-demo.js"></script>
+</body>
+</html>

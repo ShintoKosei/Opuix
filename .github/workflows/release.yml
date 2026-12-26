@@ -1,0 +1,406 @@
+name: Multi-Platform Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Optional release tag (leave blank to derive v<opuix/build.gradle.kts version>)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  packages: write
+  id-token: write
+  attestations: write
+
+env:
+  GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dkotlin.incremental=false"
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  meta:
+    name: Resolve Release Version
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      version: ${{ steps.resolve.outputs.version }}
+      pkg_version: ${{ steps.resolve.outputs.pkg_version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Derive tag and version dynamically
+        id: resolve
+        shell: bash
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, re
+
+          ref_type = os.environ.get("GITHUB_REF_TYPE", "")
+          ref_name = os.environ.get("GITHUB_REF_NAME", "").strip()
+          inp_tag = os.environ.get("INPUT_TAG", "").strip()
+
+          if ref_type == "tag" and ref_name:
+              tag = ref_name
+          elif inp_tag:
+              tag = inp_tag if inp_tag.startswith("v") else f"v{inp_tag}"
+          else:
+              gradle_text = pathlib.Path("opuix/build.gradle.kts").read_text(encoding="utf-8")
+              m = re.search(r'orElse\("([^"]+)"\)', gradle_text)
+              ver = m.group(1) if m else "0.1.0"
+              tag = f"v{ver}"
+
+          version = tag[1:] if tag.startswith("v") else tag
+          parts = re.findall(r"\d+", version)
+          major = int(parts[0]) if len(parts) > 0 else 1
+          minor = int(parts[1]) if len(parts) > 1 else 0
+          patch = int(parts[2]) if len(parts) > 2 else 0
+          pkg_version = f"{major if major >= 1 else 1}.{minor}.{patch}"
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"tag={tag}\n")
+              out.write(f"version={version}\n")
+              out.write(f"pkg_version={pkg_version}\n")
+          print(f"Resolved: tag={tag}, version={version}, pkg_version={pkg_version}")
+          PY
+
+  android:
+    name: Android APK (Universal)
+    needs: [meta]
+    runs-on: ubuntu-24.04
+    env:
+      RELEASE_TAG: ${{ needs.meta.outputs.tag }}
+      RELEASE_VERSION: ${{ needs.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup JDK 21 (Zulu)
+        uses: actions/setup-java@v6
+        with:
+          distribution: "zulu"
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Decode optional Android signing keystore
+        id: keystore
+        shell: bash
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+        run: |
+          if [ -n "$SIGNING_KEY" ]; then
+            echo "$SIGNING_KEY" | base64 -d > "$RUNNER_TEMP/opuix-release.jks"
+            echo "has_keystore=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_keystore=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Android Release APK (R8 + Resource Shrinking)
+        shell: bash
+        env:
+          KEYSTORE_PATH: ${{ steps.keystore.outputs.has_keystore == 'true' && format('{0}/opuix-release.jks', runner.temp) || '' }}
+          KEYSTORE_PASS: ${{ secrets.KEY_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          mkdir -p dist
+          ./gradlew :gallery:assembleRelease -PopuixVersion="$RELEASE_VERSION" -PenableR8=true --no-daemon --stacktrace
+          APK_SRC="$(find gallery/build/outputs/apk/release -name '*.apk' | head -n 1)"
+          if [ "${{ steps.keystore.outputs.has_keystore }}" = "true" ]; then
+            APK_OUT="dist/opuix-${RELEASE_TAG}-android-universal.apk"
+          else
+            APK_OUT="dist/opuix-${RELEASE_TAG}-android-universal-unsigned.apk"
+          fi
+          cp "$APK_SRC" "$APK_OUT"
+          test -s "$APK_OUT"
+          ls -lh dist
+
+      - name: Verify release APK signature with apksigner
+        if: steps.keystore.outputs.has_keystore == 'true'
+        shell: bash
+        run: |
+          APKSIGNER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner | sort -V | tail -n 1)"
+          APK="dist/opuix-${RELEASE_TAG}-android-universal.apk"
+          CERT_OUT="$("$APKSIGNER" verify --verbose --print-certs "$APK")"
+          echo "$CERT_OUT"
+          if echo "$CERT_OUT" | grep -qi "Android Debug"; then
+            echo "ERROR: APK signed with debug certificate!" >&2
+            exit 1
+          fi
+
+      - name: Remove temporary keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/opuix-release.jks"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: opuix-android
+          path: dist/*
+          if-no-files-found: error
+
+  desktop:
+    name: Desktop (${{ matrix.label }})
+    needs: [meta]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            label: Windows x64 (.msi + .zip)
+            arch: x64
+          - os: ubuntu-24.04
+            label: Linux x64 (.deb + .tar.gz)
+            arch: amd64
+          - os: macos-latest
+            label: macOS arm64 (.dmg)
+            arch: arm64
+    env:
+      RELEASE_TAG: ${{ needs.meta.outputs.tag }}
+      RELEASE_VERSION: ${{ needs.meta.outputs.version }}
+      DESKTOP_PKG_VERSION: ${{ needs.meta.outputs.pkg_version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Exclude workspace & Gradle home from Windows Defender
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $gradleHome = if ($env:GRADLE_USER_HOME) { $env:GRADLE_USER_HOME } else { Join-Path $HOME '.gradle' }
+          Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE,$gradleHome -ErrorAction SilentlyContinue
+
+      - name: Setup JDK 21 (Zulu)
+        uses: actions/setup-java@v6
+        with:
+          distribution: "zulu"
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Package Windows (.msi + portable .zip, native bundle)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          ./gradlew :gallery:packageMsi :gallery:createDistributable -PopuixVersion="$env:RELEASE_VERSION" -PdesktopPackageVersion="$env:DESKTOP_PKG_VERSION" --no-daemon --stacktrace
+          $msi = Get-ChildItem "gallery/build/compose/binaries/main/msi" -File -Filter "*.msi" | Select-Object -First 1
+          if (-not $msi) { throw "Windows MSI package not found" }
+          Copy-Item $msi.FullName "dist/opuix-$env:RELEASE_TAG-windows-x64.msi"
+          $appDir = "gallery/build/compose/binaries/main/app/OpuixGallery"
+          Compress-Archive -Path "$appDir/*" -DestinationPath "dist/opuix-$env:RELEASE_TAG-windows-x64-portable.zip" -CompressionLevel Optimal -Force
+          Get-ChildItem dist | Format-Table Name, Length -AutoSize
+
+      - name: Package Linux (.deb + portable .tar.gz, native bundle)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends fakeroot dpkg-dev rpm binutils xdg-utils
+          mkdir -p dist
+          ./gradlew :gallery:packageDeb :gallery:createDistributable -PopuixVersion="$RELEASE_VERSION" -PdesktopPackageVersion="$DESKTOP_PKG_VERSION" --no-daemon --stacktrace
+          DEB_SRC="$(find gallery/build/compose/binaries/main/deb -name '*.deb' | head -n 1)"
+          cp "$DEB_SRC" "dist/opuix-${RELEASE_TAG}-linux-amd64.deb"
+          GZIP=-9 tar -czf "dist/opuix-${RELEASE_TAG}-linux-x64-portable.tar.gz" -C gallery/build/compose/binaries/main/app OpuixGallery
+          ls -lh dist
+
+      - name: Package macOS (.dmg, native bundle)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          mkdir -p dist
+          ./gradlew :gallery:packageDmg -PopuixVersion="$RELEASE_VERSION" -PdesktopPackageVersion="$DESKTOP_PKG_VERSION" --no-daemon --stacktrace
+          DMG_SRC="$(find gallery/build/compose/binaries/main/dmg -name '*.dmg' | head -n 1)"
+          cp "$DMG_SRC" "dist/opuix-${RELEASE_TAG}-macos-arm64.dmg"
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: opuix-desktop-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
+  web:
+    name: WebAssembly Demo (.zip)
+    needs: [meta]
+    runs-on: ubuntu-24.04
+    env:
+      RELEASE_TAG: ${{ needs.meta.outputs.tag }}
+      RELEASE_VERSION: ${{ needs.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup JDK 21 (Zulu)
+        uses: actions/setup-java@v6
+        with:
+          distribution: "zulu"
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Package WebAssembly Demo (.zip, -Oz compressed)
+        shell: bash
+        run: |
+          mkdir -p dist
+          ./gradlew :gallery:wasmJsBrowserDistribution -PopuixVersion="$RELEASE_VERSION" -PwasmOptLevel=z --no-daemon --stacktrace
+          (cd gallery/build/dist/wasmJs/productionExecutable && zip -9 -qr "$GITHUB_WORKSPACE/dist/opuix-${RELEASE_TAG}-web-demo.zip" .)
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: opuix-web
+          path: dist/*
+          if-no-files-found: error
+
+  library:
+    name: Library Maven Bundle & GitHub Packages
+    needs: [meta]
+    runs-on: ubuntu-24.04
+    env:
+      RELEASE_TAG: ${{ needs.meta.outputs.tag }}
+      RELEASE_VERSION: ${{ needs.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup JDK 21 (Zulu)
+        uses: actions/setup-java@v6
+        with:
+          distribution: "zulu"
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Test & Stage Maven Repository
+        shell: bash
+        run: |
+          mkdir -p dist
+          ./gradlew :opuix:desktopTest :opuix:publishAllPublicationsToLocalStagingRepository -PopuixVersion="$RELEASE_VERSION" --no-daemon --stacktrace
+          (cd build/maven-repo && zip -9 -qr "$GITHUB_WORKSPACE/dist/opuix-${RELEASE_TAG}-maven-repo.zip" .)
+          ls -lh dist
+
+      - name: Publish to GitHub Packages on tag push
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./gradlew :opuix:publishAllPublicationsToGitHubPackagesRepository -PopuixVersion="$RELEASE_VERSION" --no-daemon --stacktrace
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: opuix-library
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    name: Checksums, SLSA Attest & Publish GitHub Release
+    needs: [meta, android, desktop, web, library]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    env:
+      RELEASE_TAG: ${{ needs.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        shell: bash
+        run: |
+          cd release-assets
+          ls -lh opuix-*
+          LC_ALL=C sha256sum opuix-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Optional GPG detach-sign SHA256SUMS.txt
+        shell: bash
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          if [ -z "$GPG_PRIVATE_KEY" ]; then
+            echo "GPG_PRIVATE_KEY not configured; skipping detached .asc signature."
+            exit 0
+          fi
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          mkdir -p "$GNUPGHOME" && chmod 700 "$GNUPGHOME"
+          printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --import
+          cd release-assets
+          if [ -n "$GPG_PASSPHRASE" ]; then
+            printf '%s' "$GPG_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --detach-sign --armor -o SHA256SUMS.txt.asc SHA256SUMS.txt
+          else
+            gpg --batch --yes --pinentry-mode loopback --passphrase "" --detach-sign --armor -o SHA256SUMS.txt.asc SHA256SUMS.txt
+          fi
+          gpg --batch --verify SHA256SUMS.txt.asc SHA256SUMS.txt
+          rm -rf "$GNUPGHOME"
+
+      - name: Extract release notes from CHANGELOG.md
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, re
+
+          tag = os.environ.get("RELEASE_TAG", "").strip()
+          text = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
+          sections = list(re.finditer(r"^## \[([^\]]+)\].*$", text, re.MULTILINE))
+          body = None
+          for i, m in enumerate(sections):
+              if m.group(1) == tag:
+                  start = m.end()
+                  end = sections[i + 1].start() if i + 1 < len(sections) else len(text)
+                  body = text[start:end].strip()
+                  break
+          if not body and sections:
+              start = sections[0].end()
+              end = sections[1].start() if len(sections) > 1 else len(text)
+              body = text[start:end].strip()
+          if not body:
+              body = f"Release {tag}"
+          out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "release-body.md"
+          out.write_text(body + "\n", encoding="utf-8")
+          PY
+
+      - name: Generate SLSA Build Provenance Attestation
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: "release-assets/opuix-*"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          name: Opuix ${{ needs.meta.outputs.tag }}
+          draft: false
+          body_path: ${{ runner.temp }}/release-body.md
+          generate_release_notes: false
+          files: release-assets/*

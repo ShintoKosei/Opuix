@@ -1,0 +1,87 @@
+:root {
+  --opuix-accent: #d97757;
+  --opuix-accent-hover: #c56444;
+  --opuix-bg: #f5f4ef;
+  --opuix-bg-soft: #efefef;
+  --opuix-surface: #ffffff;
+  --opuix-border: #e4e1d8;
+
+  --vp-font-family-base: "Inter", "PingFang SC", "Microsoft YaHei UI", ui-sans-serif, system-ui, sans-serif;
+  --vp-font-family-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --vp-c-bg: var(--opuix-bg);
+  --vp-c-bg-alt: var(--opuix-bg-soft);
+  --vp-c-bg-elv: var(--opuix-surface);
+  --vp-c-bg-soft: var(--opuix-surface);
+
+  --vp-c-brand-1: var(--opuix-accent);
+  --vp-c-brand-2: var(--opuix-accent-hover);
+  --vp-c-brand-3: var(--opuix-accent);
+  --vp-c-brand-soft: color-mix(in srgb, var(--opuix-accent) 13%, transparent);
+
+  --vp-c-divider: var(--opuix-border);
+  --vp-c-gutter: var(--opuix-border);
+
+  --vp-home-hero-name-color: transparent;
+  --vp-home-hero-name-background: linear-gradient(
+    125deg,
+    #181818 0%,
+    #b95d3e 62%,
+    #d97757 100%
+  );
+  --vp-home-hero-image-background-image: radial-gradient(
+    circle,
+    rgba(217, 119, 87, 0.28),
+    rgba(237, 151, 102, 0.08) 65%,
+    transparent
+  );
+  --vp-home-hero-image-filter: blur(42px);
+}
+
+.dark {
+  --opuix-accent: #e08667;
+  --opuix-accent-hover: #eb9a7d;
+  --opuix-bg: #141413;
+  --opuix-bg-soft: #111110;
+  --opuix-surface: #1c1c1a;
+  --opuix-border: #2c2b28;
+
+  --vp-c-brand-soft: color-mix(in srgb, var(--opuix-accent) 18%, transparent);
+  --vp-home-hero-name-background: linear-gradient(
+    125deg,
+    #f5f4ef 0%,
+    #e08667 70%,
+    #f0a488 100%
+  );
+  --vp-home-hero-image-background-image: radial-gradient(
+    circle,
+    rgba(224, 134, 103, 0.24),
+    rgba(217, 119, 87, 0.06) 65%,
+    transparent
+  );
+}
+
+.VPHero .name {
+  font-family: "Newsreader", Georgia, serif;
+  letter-spacing: -0.02em;
+}
+
+.VPDoc h1 {
+  font-family: "Newsreader", "Noto Serif SC", "Source Han Serif SC", "Songti SC", "PingFang SC", "Microsoft YaHei UI", ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: -0.02em;
+}
+
+.vp-doc div[class*="language-"] pre {
+  padding-right: 24px;
+  scrollbar-width: thin;
+}
+
+.VPFeature {
+  border-radius: 18px !important;
+  border-color: var(--opuix-border) !important;
+}
+
+.vp-doc img {
+  border-radius: 16px;
+  border: 1px solid var(--opuix-border);
+}

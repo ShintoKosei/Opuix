@@ -1,0 +1,220 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - "**.md"
+      - "LICENSE"
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dkotlin.incremental=false"
+
+jobs:
+  pr-governance:
+    name: PR Governance
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    steps:
+      - name: Check Semantic PR Title
+        uses: amannn/action-semantic-pull-request@v6
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          types: |
+            feat
+            fix
+            perf
+            refactor
+            docs
+            style
+            test
+            build
+            ci
+            chore
+            revert
+          validateSingleCommit: false
+
+      - name: Auto Area Labeler
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/labeler@v7
+        with:
+          configuration-path: .github/labeler.yml
+
+      - name: Dependency Review
+        uses: actions/dependency-review-action@v5
+        with:
+          fail-on-severity: high
+
+  hygiene-and-fonts:
+    name: Hygiene & Font Bundle Verification
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install fontTools
+        run: python -m pip install --disable-pip-version-check --quiet fonttools
+
+      - name: Verify font bundle cap, variable axes & CJK coverage
+        run: python tools/build_fonts.py --verify-only
+
+      - name: Verify zero Material3 / Material dependencies
+        shell: bash
+        run: |
+          if grep -rnE "androidx\.compose\.material" opuix/src gallery/src; then
+            echo "ERROR: Forbidden Material dependency import detected!" >&2
+            exit 1
+          fi
+          echo "Verified zero Material imports across opuix/src and gallery/src."
+
+  jvm-and-android:
+    name: Desktop Tests & Android Debug Build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup JDK 21 (Zulu)
+        uses: actions/setup-java@v6
+        with:
+          distribution: "zulu"
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Run Desktop unit tests & assemble Android Debug APK
+        run: ./gradlew :opuix:desktopTest :gallery:compileKotlinDesktop :gallery:assembleDebug --no-daemon --stacktrace
+
+      - name: Upload Debug APK Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: opuix-gallery-debug-apk
+          path: gallery/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+  cross-host-desktop:
+    name: Cross-Host Desktop Check (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            label: Windows x86_64
+          - os: macos-latest
+            label: macOS arm64
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Exclude workspace & Gradle home from Windows Defender
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $gradleHome = if ($env:GRADLE_USER_HOME) { $env:GRADLE_USER_HOME } else { Join-Path $HOME '.gradle' }
+          Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE,$gradleHome -ErrorAction SilentlyContinue
+
+      - name: Setup JDK 21 (Zulu)
+        uses: actions/setup-java@v6
+        with:
+          distribution: "zulu"
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Compile Desktop Gallery
+        shell: bash
+        run: ./gradlew :gallery:compileKotlinDesktop --no-daemon --stacktrace
+
+  web-and-docs:
+    name: WebAssembly Demo & VitePress v2 Docs
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup JDK 21 (Zulu)
+        uses: actions/setup-java@v6
+        with:
+          distribution: "zulu"
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Build WasmJS Demo into docs/public/demo
+        shell: bash
+        run: |
+          ./gradlew :gallery:wasmJsBrowserDistribution --no-daemon --stacktrace
+          rm -rf docs/public/demo
+          mkdir -p docs/public/demo
+          cp -R gallery/build/dist/wasmJs/productionExecutable/. docs/public/demo/
+          test -f docs/public/demo/index.html
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Cache Bun & VitePress dependencies
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.bun/install/cache
+            docs/node_modules
+          key: bun-${{ runner.os }}-${{ hashFiles('docs/bun.lock') }}
+          restore-keys: |
+            bun-${{ runner.os }}-
+
+      - name: Build VitePress Documentation Site
+        working-directory: docs
+        run: |
+          bun install --frozen-lockfile
+          bun run docs:build
+
+      - name: Write Bundle Size Summary
+        shell: bash
+        run: |
+          DEMO_KB=$(du -sk docs/public/demo | cut -f1)
+          SITE_KB=$(du -sk docs/.vitepress/dist | cut -f1)
+          {
+            echo "### Web & Docs Bundle Summary"
+            echo ""
+            echo "| Artifact | Size |"
+            echo "| :--- | ---: |"
+            echo "| WasmJS Demo (\`/demo/\`) | ${DEMO_KB} KB |"
+            echo "| Combined Site + Demo | ${SITE_KB} KB |"
+          } >> "$GITHUB_STEP_SUMMARY"

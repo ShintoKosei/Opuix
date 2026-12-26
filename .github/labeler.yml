@@ -1,0 +1,35 @@
+"area:library":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "opuix/**"
+
+"area:gallery":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "gallery/**"
+
+"area:docs":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "docs/**"
+          - "*.md"
+
+"area:tools":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "tools/**"
+
+"area:ci":
+  - changed-files:
+      - any-glob-to-any-file:
+          - ".github/**"
+          - "gradle/**"
+          - "build.gradle.kts"
+          - "settings.gradle.kts"
+
+"dependencies":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "gradle/libs.versions.toml"
+          - "docs/package.json"
+          - "docs/bun.lock"

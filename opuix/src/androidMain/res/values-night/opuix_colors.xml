@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="opuix_bg">#FF111111</color>
+    <color name="opuix_surface">#FF20201F</color>
+    <color name="opuix_surface_alt">#FF0D0D0D</color>
+    <color name="opuix_surface_sunken">#FF0B0B0B</color>
+    <color name="opuix_text_primary">#FFF9F9F7</color>
+    <color name="opuix_text_secondary">#FFC3C2B7</color>
+    <color name="opuix_text_tertiary">#FF97958D</color>
+    <color name="opuix_accent">#FFD97757</color>
+    <color name="opuix_accent_pressed">#FFBA5B3C</color>
+    <color name="opuix_on_accent">#FFFFFFFF</color>
+    <color name="opuix_border">#4DE1E0D9</color>
+    <color name="opuix_border_strong">#FF52514E</color>
+    <color name="opuix_divider">#FF2C2C2A</color>
+    <color name="opuix_link">#FF5598E7</color>
+    <color name="opuix_link_bg">#FF062B57</color>
+    <color name="opuix_success">#FF35B231</color>
+    <color name="opuix_warning">#FFC98500</color>
+    <color name="opuix_error">#FFE34948</color>
+    <color name="opuix_error_text">#FFF4ABAB</color>
+    <color name="opuix_error_container">#FF511212</color>
+    <color name="opuix_scrim">#540B0B0B</color>
+    <color name="opuix_ripple">#14FFFFFF</color>
+</resources>
