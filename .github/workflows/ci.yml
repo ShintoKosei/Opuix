@@ -200,7 +200,12 @@ jobs:
 
       - name: Cross-Link Native macOS arm64 Executable
         shell: bash
-        run: ./gradlew --init-script "$KMP_MACOS_INIT_GRADLE" --no-daemon :gallery:linkReleaseExecutableMacosArm64 --stacktrace
+        run: |
+          test -n "$KMP_MACOS_GRADLE_ARGS"
+          read -ra GRADLE_ARGS <<< "$KMP_MACOS_GRADLE_ARGS"
+          ./gradlew "${GRADLE_ARGS[@]}" --no-daemon \
+            :gallery:linkReleaseExecutableMacosArm64 \
+            --stacktrace
 
       - name: Package & Ad-Hoc Sign Native macOS arm64 .app & UDIF .dmg
         id: package_macos

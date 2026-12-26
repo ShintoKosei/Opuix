@@ -259,7 +259,13 @@ jobs:
         env:
           MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
         run: |
-          ./gradlew --init-script "$KMP_MACOS_INIT_GRADLE" --no-daemon :gallery:linkReleaseExecutableMacosArm64 -PopuixVersion="$RELEASE_VERSION" -PdesktopPackageVersion="$DESKTOP_PKG_VERSION" --stacktrace
+          test -n "$KMP_MACOS_GRADLE_ARGS"
+          read -ra GRADLE_ARGS <<< "$KMP_MACOS_GRADLE_ARGS"
+          ./gradlew "${GRADLE_ARGS[@]}" --no-daemon \
+            :gallery:linkReleaseExecutableMacosArm64 \
+            -PopuixVersion="$RELEASE_VERSION" \
+            -PdesktopPackageVersion="$DESKTOP_PKG_VERSION" \
+            --stacktrace
           if [ -n "$MACOS_CERT_P12_BASE64" ]; then
             echo "identity=Developer ID Application" >> "$GITHUB_OUTPUT"
           else
