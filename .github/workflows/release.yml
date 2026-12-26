@@ -12,10 +12,7 @@ on:
         type: string
 
 permissions:
-  contents: write
-  packages: write
-  id-token: write
-  attestations: write
+  contents: read
 
 env:
   GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dkotlin.incremental=false"
@@ -59,6 +56,9 @@ jobs:
               m = re.search(r'orElse\("([^"]+)"\)', gradle_text)
               ver = m.group(1) if m else "0.1.0"
               tag = f"v{ver}"
+
+          if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?", tag):
+              raise SystemExit(f"Invalid release tag format: {tag!r}")
 
           version = tag[1:] if tag.startswith("v") else tag
           parts = re.findall(r"\d+", version)
@@ -302,6 +302,7 @@ jobs:
         if: matrix.arch == 'arm64'
         shell: bash
         env:
+          APP_OUT_PATH: ${{ steps.package_macos.outputs.app_bundle }}
           DMG_OUT_PATH: ${{ steps.package_macos.outputs.dmg_path }}
         run: |
           mkdir -p dist
@@ -309,9 +310,13 @@ jobs:
           if [ -z "$DMG_SRC" ] || [ ! -f "$DMG_SRC" ]; then
             DMG_SRC="$(find gallery/build/macos-linux-dmg -name '*.dmg' | head -n 1)"
           fi
+          APP_SRC="${APP_OUT_PATH:-gallery/build/macos-linux-dmg/OpuixGallery.app}"
+          if [ ! -d "$APP_SRC" ]; then
+            APP_SRC="gallery/build/macos-linux-out/OpuixGallery.app"
+          fi
           cp "$DMG_SRC" "dist/opuix-${RELEASE_TAG}-macos-arm64.dmg"
           python3 tools/package_macos_dmg_linux.py --verify-all \
-            --app gallery/build/macos-linux-out/OpuixGallery.app \
+            --app "$APP_SRC" \
             --dmg "dist/opuix-${RELEASE_TAG}-macos-arm64.dmg"
           ls -lh dist
 
@@ -362,6 +367,9 @@ jobs:
     name: Library Maven Bundle & GitHub Packages
     needs: [meta]
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
     env:
       RELEASE_TAG: ${{ needs.meta.outputs.tag }}
       RELEASE_VERSION: ${{ needs.meta.outputs.version }}
@@ -407,6 +415,10 @@ jobs:
     needs: [meta, android, desktop, web, library]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     env:
       RELEASE_TAG: ${{ needs.meta.outputs.tag }}
     steps:

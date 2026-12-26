@@ -52,6 +52,7 @@ MIN_DMG_BYTES = 20 * 1024 * 1024  # 20 MiB
 MH_MAGIC_64 = 0xFEEDFACF
 CPU_TYPE_ARM64 = 0x0100000C
 MH_EXECUTE = 2
+LC_CODE_SIGNATURE = 0x1D
 
 MACHO_MAGICS = {
     b"\xcf\xfa\xed\xfe",  # MH_MAGIC_64 (LE)
@@ -78,16 +79,36 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def _redact_cmd(cmd: list[str]) -> str:
+    redacted: list[str] = []
+    redact_next = False
+    for arg in cmd:
+        if redact_next:
+            redacted.append("***")
+            redact_next = False
+        elif arg in {"--p12-password", "--p12-password-file"}:
+            redacted.append(arg)
+            redact_next = True
+        elif arg.startswith("--p12-password="):
+            redacted.append("--p12-password=***")
+        elif arg.startswith("--p12-password-file="):
+            redacted.append("--p12-password-file=***")
+        else:
+            redacted.append(arg)
+    return " ".join(redacted)
+
+
 def run_cmd(cmd: list[str], *, env: dict[str, str] | None = None, desc: str = "") -> None:
+    safe_cmd = _redact_cmd(cmd)
     label = desc or " ".join(cmd[:4])
-    print(f"[exec] {label}: {' '.join(cmd)}", flush=True)
+    print(f"[exec] {label}: {safe_cmd}", flush=True)
     proc = subprocess.run(cmd, env=env, text=True, capture_output=True)
     if proc.stdout.strip():
         print(proc.stdout.strip(), flush=True)
     if proc.returncode != 0:
         if proc.stderr.strip():
             print(proc.stderr.strip(), file=sys.stderr, flush=True)
-        raise RuntimeError(f"Command failed (rc={proc.returncode}): {' '.join(cmd)}")
+        raise RuntimeError(f"Command failed (rc={proc.returncode}): {safe_cmd}")
     if proc.stderr.strip():
         print(proc.stderr.strip(), flush=True)
 
@@ -103,19 +124,47 @@ def is_macho_file(path: Path) -> bool:
         return False
 
 
-def assert_macho_arm64(path: Path, *, expected_filetype: int | None = None) -> tuple[int, int, int]:
+def assert_macho_arm64(
+    path: Path,
+    *,
+    expected_filetype: int | None = None,
+    require_signature: bool = False,
+) -> tuple[int, int, int]:
     if not path.is_file():
         raise AssertionError(f"Missing Mach-O binary: {path}")
-    header = path.read_bytes()[:16]
-    if len(header) < 16:
-        raise AssertionError(f"Truncated Mach-O binary ({len(header)} B): {path}")
-    magic, cputype, _cpusubtype, filetype = struct.unpack("<IIII", header)
+    data = path.read_bytes()
+    if len(data) < 32:
+        raise AssertionError(f"Truncated 64-bit Mach-O binary ({len(data)} B): {path}")
+    magic, cputype, _cpusubtype, filetype, ncmds, sizeofcmds, _flags, _reserved = struct.unpack_from(
+        "<IIIIIIII", data, 0
+    )
     if magic != MH_MAGIC_64:
         raise AssertionError(f"{path}: expected 64-bit LE Mach-O magic 0x{MH_MAGIC_64:08X}, got 0x{magic:08X}")
     if cputype != CPU_TYPE_ARM64:
         raise AssertionError(f"{path}: expected ARM64 cputype 0x{CPU_TYPE_ARM64:08X}, got 0x{cputype:08X}")
     if expected_filetype is not None and filetype != expected_filetype:
         raise AssertionError(f"{path}: expected Mach-O filetype {expected_filetype}, got {filetype}")
+
+    if require_signature:
+        has_sig = False
+        off = 32
+        end = min(len(data), 32 + sizeofcmds)
+        for _ in range(ncmds):
+            if off + 8 > end:
+                raise AssertionError(f"{path}: truncated Mach-O load command at offset {off}")
+            cmd, cmdsize = struct.unpack_from("<II", data, off)
+            if cmdsize < 8 or off + cmdsize > end:
+                raise AssertionError(f"{path}: invalid Mach-O load command size {cmdsize} at offset {off}")
+            if cmd == LC_CODE_SIGNATURE:
+                if cmdsize < 16 or off + 16 > len(data):
+                    raise AssertionError(f"{path}: truncated LC_CODE_SIGNATURE at offset {off}")
+                dataoff, datasize = struct.unpack_from("<II", data, off + 8)
+                if datasize > 0 and dataoff + datasize <= len(data):
+                    has_sig = True
+            off += cmdsize
+        if not has_sig:
+            raise AssertionError(f"{path}: missing valid LC_CODE_SIGNATURE (0x1D) with datasize > 0")
+
     return magic, cputype, filetype
 
 
@@ -316,6 +365,7 @@ def sign_nested_runtime(runtime_dir: Path, entitlements: Path) -> None:
     p12_pwd = os.environ.get("MACOS_CERT_P12_PASSWORD", "")
 
     p12_tmp: Path | None = None
+    p12_pwd_tmp: Path | None = None
     try:
         base_args = [rcodesign, "sign"]
         if p12_b64:
@@ -326,7 +376,12 @@ def sign_nested_runtime(runtime_dir: Path, entitlements: Path) -> None:
             p12_tmp.write_bytes(base64.b64decode(p12_b64))
             base_args.extend(["--p12-file", str(p12_tmp), "--code-signature-flags", "runtime"])
             if p12_pwd:
-                base_args.extend(["--p12-password", p12_pwd])
+                pwd_fd, pwd_name = tempfile.mkstemp(prefix="opuix_cert_pwd_", suffix=".txt")
+                os.close(pwd_fd)
+                p12_pwd_tmp = Path(pwd_name)
+                p12_pwd_tmp.chmod(0o600)
+                p12_pwd_tmp.write_bytes(p12_pwd.encode("utf-8"))
+                base_args.extend(["--p12-password-file", str(p12_pwd_tmp)])
 
         runtime_home = runtime_dir / "Contents" / "Home"
         if not runtime_home.is_dir():
@@ -369,6 +424,8 @@ def sign_nested_runtime(runtime_dir: Path, entitlements: Path) -> None:
     finally:
         if p12_tmp is not None:
             p12_tmp.unlink(missing_ok=True)
+        if p12_pwd_tmp is not None:
+            p12_pwd_tmp.unlink(missing_ok=True)
 
 
 def write_app_info_plist(
@@ -432,15 +489,15 @@ def build_standalone_dmg(app_bundle: Path, dmg_out: Path, volume_name: str) -> N
 def verify_all(app_bundle: Path, dmg_path: Path) -> None:
     print(f"=== Verifying macOS arm64 artifacts: app={app_bundle}, dmg={dmg_path} ===", flush=True)
 
-    # 1. Native launcher is 64-bit Mach-O ARM64 executable
+    # 1. Native launcher is 64-bit Mach-O ARM64 executable with valid LC_CODE_SIGNATURE
     launcher = app_bundle / "Contents" / "MacOS" / "OpuixGallery"
-    m1, c1, f1 = assert_macho_arm64(launcher, expected_filetype=MH_EXECUTE)
-    print(f"  [PASS] Launcher Mach-O ARM64: {launcher} (magic=0x{m1:08X}, cpu=0x{c1:08X}, type={f1})")
+    m1, c1, f1 = assert_macho_arm64(launcher, expected_filetype=MH_EXECUTE, require_signature=True)
+    print(f"  [PASS] Launcher Mach-O ARM64 + LC_CODE_SIGNATURE: {launcher} (magic=0x{m1:08X}, cpu=0x{c1:08X}, type={f1})")
 
-    # 2. Embedded jlink java binary is 64-bit Mach-O ARM64
+    # 2. Embedded jlink java binary is 64-bit Mach-O ARM64 executable with valid LC_CODE_SIGNATURE
     java_bin = app_bundle / "Contents" / "runtime" / "Contents" / "Home" / "bin" / "java"
-    m2, c2, f2 = assert_macho_arm64(java_bin, expected_filetype=MH_EXECUTE)
-    print(f"  [PASS] Runtime java Mach-O ARM64: {java_bin} (magic=0x{m2:08X}, cpu=0x{c2:08X}, type={f2})")
+    m2, c2, f2 = assert_macho_arm64(java_bin, expected_filetype=MH_EXECUTE, require_signature=True)
+    print(f"  [PASS] Runtime java Mach-O ARM64 + LC_CODE_SIGNATURE: {java_bin} (magic=0x{m2:08X}, cpu=0x{c2:08X}, type={f2})")
 
     # 3. Contents/app/ contains skiko-awt-runtime-macos-arm64-*.jar (with libskiko-macos-arm64.dylib)
     #    and zero linux-*/windows-*/runtime-all-* Skiko JARs

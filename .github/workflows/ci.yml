@@ -225,14 +225,19 @@ jobs:
       - name: Verify macOS arm64 .app & .dmg Assertions
         shell: bash
         env:
+          APP_OUT_PATH: ${{ steps.package_macos.outputs.app_bundle }}
           DMG_OUT_PATH: ${{ steps.package_macos.outputs.dmg_path }}
         run: |
           DMG_SRC="${DMG_OUT_PATH}"
           if [ -z "$DMG_SRC" ] || [ ! -f "$DMG_SRC" ]; then
             DMG_SRC="$(find gallery/build/macos-linux-dmg -name '*.dmg' | head -n 1)"
           fi
+          APP_SRC="${APP_OUT_PATH:-gallery/build/macos-linux-dmg/OpuixGallery.app}"
+          if [ ! -d "$APP_SRC" ]; then
+            APP_SRC="gallery/build/macos-linux-out/OpuixGallery.app"
+          fi
           python3 tools/package_macos_dmg_linux.py --verify-all \
-            --app gallery/build/macos-linux-out/OpuixGallery.app \
+            --app "$APP_SRC" \
             --dmg "$DMG_SRC"
 
   web-and-docs:
