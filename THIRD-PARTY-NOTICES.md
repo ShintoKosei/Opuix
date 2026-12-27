@@ -9,7 +9,7 @@ Opuix incorporates the following open-source typography, icon, and brand emblem 
 | `opuix_sans_var.ttf` / `opuix_sans_italic_var.ttf` | **Inter v4** (`opsz`, `wght`) | [`Inter-OFL.txt`](opuix/THIRD_PARTY_LICENSES/Inter-OFL.txt) |
 | `opuix_serif_var.ttf` / `opuix_serif_italic_var.ttf` | **Newsreader** (`opsz`, `wght`) | [`Newsreader-OFL.txt`](opuix/THIRD_PARTY_LICENSES/Newsreader-OFL.txt) |
 | `opuix_mono_var.ttf` | **JetBrains Mono** (`wght`) | [`JetBrainsMono-OFL.txt`](opuix/THIRD_PARTY_LICENSES/JetBrainsMono-OFL.txt) |
-| `opuix_cjk_serif_display.ttf` | **Noto Serif SC** (`wght=465` subset) | [`NotoSerifSC-OFL.txt`](opuix/THIRD_PARTY_LICENSES/NotoSerifSC-OFL.txt) |
+| `opuix_serif_var.ttf` (merged Desktop/macOS serif) & Android CJK display fallback | **Noto Serif SC** (`wght=465` subset) | [`NotoSerifSC-OFL.txt`](opuix/THIRD_PARTY_LICENSES/NotoSerifSC-OFL.txt) |
 | `opuix_web_cjk_sans_*.woff2` | **Noto Sans SC** (WebAssembly CJK UI & GB2312 Level-1 fallback) | [`NotoSansSC-OFL.txt`](opuix/THIRD_PARTY_LICENSES/NotoSansSC-OFL.txt) |
 
 ## Vector Iconography (MIT License)

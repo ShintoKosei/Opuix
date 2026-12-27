@@ -44,7 +44,7 @@ An architecturally restrained, zero-Material3 component library authored directl
 
 - **Zero Material3 Foundation**: Engineered directly on `androidx.compose.foundation`, eliminating transitive theme interference, unintended elevation halos, and excess binary weight across every platform target.
 - **Four-Tier Warm Neutral Surfaces**: Establishes serene visual hierarchy through calibrated tonal separation (`bg`, `surfaceSheet`, `surfaceAlt`, `surfaceComposer`) and crisp `0.75dp` hairline seams across Parchment Light and Obsidian Dark modes.
-- **Bundled Dual-Axis Variable Typography**: Ships optical-size-bound **Inter v4**, **Newsreader**, **JetBrains Mono**, and a static `wght=465` **Noto Serif SC** micro-subset — under a strict `1,100 KB` single-platform budget — featuring weight `550` UI emphasis, `420`/`430` editorial serifs, and tabular numerals (`tnum`).
+- **Bundled Dual-Axis Variable Typography**: Ships optical-size-bound **Inter v4**, **Newsreader**, **JetBrains Mono**, and a static `wght=465` **Noto Serif SC** micro-subset (merged directly into `opuix_serif_var.ttf` on Desktop & macOS) — under a strict `1,160 KB` single-platform budget — featuring weight `550` UI emphasis, `420`/`430` editorial serifs, and tabular numerals (`tnum`).
 - **Pure-Kotlin OKLCH Monet Engine**: Runtime, sRGB gamut-clipped dynamic palette derivation supporting `9` `PaletteStyle` profiles × `Spec2021 / Spec2025` specifications with zero external color dependencies.
 - **Calibrated 120Hz Spring Physics**: Critically damped motion curves powering origin-anchored circular theme reveals, elastic two-layer bottom-bar scrubbing with live page previews, predictive back retreat, morphing composer capsules, and tactile sliders.
 - **147 Paired Vector Icons & Responsive Gallery**: Monochrome `20×20` outline/filled `OpuixIcons` catalog paired with a bilingual (`System` / `简体中文` / `English`) interactive gallery adapting seamlessly from compact phones to a `1280×800` desktop shell and browser WebAssembly viewport.
@@ -85,7 +85,7 @@ includeBuild("../Opuix") {
 
 // build.gradle.kts
 dependencies {
-    implementation("com.nl8526.opuix:opuix:0.1.3")
+    implementation("com.nl8526.opuix:opuix:0.1.4")
 }
 ```
 
@@ -135,29 +135,29 @@ fun App() {
 
 ## Running the Showcase Gallery (`:gallery` & `:androidApp`)
 
-### Prebuilt Release Artifacts (`v0.1.3`)
+### Prebuilt Release Artifacts (`v0.1.4`)
 
 | Platform / Target | Release Asset | Notes |
 | :--- | :--- | :--- |
-| **Android (`arm64-v8a`)** | `opuix-v0.1.3-android-arm64-v8a.apk` | Recommended for modern 64-bit ARM phones/tablets (`versionCode` `44`) |
-| **Android (`armeabi-v7a`)** | `opuix-v0.1.3-android-armeabi-v7a.apk` | 32-bit ARM Android devices (`versionCode` `41`) |
-| **Android (`x86_64`)** | `opuix-v0.1.3-android-x86_64.apk` | 64-bit x86 emulators, Chromebooks & tablets (`versionCode` `43`) |
-| **Android (`x86`)** | `opuix-v0.1.3-android-x86.apk` | 32-bit x86 emulators & legacy devices (`versionCode` `42`) |
-| **Android (`universal`)** | `opuix-v0.1.3-android-universal.apk` | All-in-one fallback APK across all ABIs (`versionCode` `40`) |
-| **Windows (`x64`)** | `opuix-v0.1.3-windows-x64.jar` | Slim runnable Fat JAR (`java -jar`, requires JDK 17+) |
-| **Linux (`x64`)** | `opuix-v0.1.3-linux-x64.jar` | Slim runnable Fat JAR (`java -jar`, requires JDK 17+) |
-| **macOS (`arm64`)** | `opuix-v0.1.3-macos-arm64.dmg` | Native Kotlin/Native Apple Silicon app (`< 15 MiB`, zero JVM required) |
-| **Web (`wasmJs`)** | `opuix-v0.1.3-web-demo.zip` | Static WebAssembly browser demo bundle (also live at `/demo/`) |
-| **Library (Maven)** | `opuix-v0.1.3-maven-repo.zip` | Offline Maven repository (`android`, `desktop`, `macosArm64`, `wasmJs`) |
+| **Android (`arm64-v8a`)** | `opuix-v0.1.4-android-arm64-v8a.apk` | Recommended for modern 64-bit ARM phones/tablets (`versionCode` `54`) |
+| **Android (`armeabi-v7a`)** | `opuix-v0.1.4-android-armeabi-v7a.apk` | 32-bit ARM Android devices (`versionCode` `51`) |
+| **Android (`x86_64`)** | `opuix-v0.1.4-android-x86_64.apk` | 64-bit x86 emulators, Chromebooks & tablets (`versionCode` `53`) |
+| **Android (`x86`)** | `opuix-v0.1.4-android-x86.apk` | 32-bit x86 emulators & legacy devices (`versionCode` `52`) |
+| **Android (`universal`)** | `opuix-v0.1.4-android-universal.apk` | All-in-one fallback APK across all ABIs (`versionCode` `50`) |
+| **Windows (`x64`)** | `opuix-v0.1.4-windows-x64.jar` | Slim runnable Fat JAR (`java -jar`, requires JDK 17+) |
+| **Linux (`x64`)** | `opuix-v0.1.4-linux-x64.jar` | Slim runnable Fat JAR (`java -jar`, requires JDK 17+) |
+| **macOS (`arm64`)** | `opuix-v0.1.4-macos-arm64.dmg` | Native Kotlin/Native Apple Silicon app (`< 15 MiB`, zero JVM required) |
+| **Web (`wasmJs`)** | `opuix-v0.1.4-web-demo.zip` | Static WebAssembly browser demo bundle (also live at `/demo/`) |
+| **Library (Maven)** | `opuix-v0.1.4-maven-repo.zip` | Offline Maven repository (`android`, `desktop`, `macosArm64`, `wasmJs`) |
 
 ```bash
 # Windows x64 slim runnable Fat JAR (requires JDK 17+)
-java -jar opuix-v0.1.3-windows-x64.jar
+java -jar opuix-v0.1.4-windows-x64.jar
 
 # Linux x64 slim runnable Fat JAR (requires JDK 17+)
-java -jar opuix-v0.1.3-linux-x64.jar
+java -jar opuix-v0.1.4-linux-x64.jar
 
-# macOS Apple Silicon (arm64): mount opuix-v0.1.3-macos-arm64.dmg (native Kotlin/Native binary, no JDK required)
+# macOS Apple Silicon (arm64): mount opuix-v0.1.4-macos-arm64.dmg (native Kotlin/Native binary, no JDK required)
 ```
 
 ### Building from Source

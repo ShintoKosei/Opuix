@@ -1,8 +1,6 @@
 package com.nl8526.opuix.theme
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontVariation
@@ -92,18 +90,12 @@ private fun buildMacosVariableMonoFamily(monoBytes: ByteArray): FontFamily = Fon
     },
 )
 
-private data class MacosLoadedFonts(
-    val families: OpuixFontFamilies,
-    val cjkFallback: FontFamily?,
-)
-
-private val MacosOpuixFonts: MacosLoadedFonts by lazy {
+private val MacosOpuixFonts: OpuixFontFamilies by lazy {
     val sansRoman = loadBundledFontBytes("opuix_sans_var")
     val sansItalic = loadBundledFontBytes("opuix_sans_italic_var") ?: sansRoman
     val serifRoman = loadBundledFontBytes("opuix_serif_var")
     val serifItalic = loadBundledFontBytes("opuix_serif_italic_var") ?: serifRoman
     val monoRoman = loadBundledFontBytes("opuix_mono_var")
-    val cjkDisplay = loadBundledFontBytes("opuix_cjk_serif_display")
 
     val defaultFamilies = OpuixFontFamilies()
     val ui = if (sansRoman != null && sansItalic != null) {
@@ -192,38 +184,17 @@ private val MacosOpuixFonts: MacosLoadedFonts by lazy {
     } else {
         defaultFamilies.mono
     }
-    val cjkFallback = cjkDisplay?.let { bytes ->
-        FontFamily(
-            Font(
-                identity = "opuix_macos_cjk_serif_display",
-                getData = { bytes },
-                weight = FontWeight.Normal,
-                style = FontStyle.Normal,
-            ),
-        )
-    }
-    MacosLoadedFonts(
-        families = OpuixFontFamilies(
-            ui = ui,
-            display = display,
-            editorialSerif = editorialSerif,
-            mono = mono,
-            uiLabel = uiLabel,
-            displayMedium = displayMedium,
-            editorialWordmark = editorialWordmark,
-            editorialBody = editorialBody,
-        ),
-        cjkFallback = cjkFallback,
+    OpuixFontFamilies(
+        ui = ui,
+        display = display,
+        editorialSerif = editorialSerif,
+        mono = mono,
+        uiLabel = uiLabel,
+        displayMedium = displayMedium,
+        editorialWordmark = editorialWordmark,
+        editorialBody = editorialBody,
     )
 }
 
 @Composable
-actual fun rememberOpuixFontFamilies(): OpuixFontFamilies {
-    val resolver = LocalFontFamilyResolver.current
-    LaunchedEffect(resolver) {
-        MacosOpuixFonts.cjkFallback?.let { fallback ->
-            runCatching { resolver.preload(fallback) }
-        }
-    }
-    return MacosOpuixFonts.families
-}
+actual fun rememberOpuixFontFamilies(): OpuixFontFamilies = MacosOpuixFonts

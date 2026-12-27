@@ -28,7 +28,7 @@ includeBuild("../Opuix") {
 
 ```kotlin
 dependencies {
-    implementation("com.nl8526.opuix:opuix:0.1.3")
+    implementation("com.nl8526.opuix:opuix:0.1.4")
 }
 ```
 
@@ -52,29 +52,29 @@ maven {
 
 ## 运行官方展厅
 
-### 直接运行 Release 发行包（`v0.1.3`）
+### 直接运行 Release 发行包（`v0.1.4`）
 
 | 平台 / 架构 | Release 发行文件 | 说明 |
 | :--- | :--- | :--- |
-| **Android (`arm64-v8a`)** | `opuix-v0.1.3-android-arm64-v8a.apk` | 主流 64 位 ARM 手机与平板推荐（`versionCode` `44`） |
-| **Android (`armeabi-v7a`)** | `opuix-v0.1.3-android-armeabi-v7a.apk` | 32 位 ARM Android 设备（`versionCode` `41`） |
-| **Android (`x86_64`)** | `opuix-v0.1.3-android-x86_64.apk` | 64 位 x86 模拟器与平板（`versionCode` `43`） |
-| **Android (`x86`)** | `opuix-v0.1.3-android-x86.apk` | 32 位 x86 模拟器与旧设备（`versionCode` `42`） |
-| **Android (`universal`)** | `opuix-v0.1.3-android-universal.apk` | 全架构通用安装包（`versionCode` `40`） |
-| **Windows (`x64`)** | `opuix-v0.1.3-windows-x64.jar` | 极简可执行 Fat JAR（`java -jar`，需本机 JDK 17+） |
-| **Linux (`x64`)** | `opuix-v0.1.3-linux-x64.jar` | 极简可执行 Fat JAR（`java -jar`，需本机 JDK 17+） |
-| **macOS (`arm64`)** | `opuix-v0.1.3-macos-arm64.dmg` | Apple Silicon 原生 Kotlin/Native 镜像（`< 15 MiB`，无需 JDK） |
-| **Web (`wasmJs`)** | `opuix-v0.1.3-web-demo.zip` | 静态 WebAssembly 演示包 |
-| **组件库 (Maven)** | `opuix-v0.1.3-maven-repo.zip` | 离线 Maven 仓库（含 `android` / `desktop` / `macosArm64` / `wasmJs`） |
+| **Android (`arm64-v8a`)** | `opuix-v0.1.4-android-arm64-v8a.apk` | 主流 64 位 ARM 手机与平板推荐（`versionCode` `54`） |
+| **Android (`armeabi-v7a`)** | `opuix-v0.1.4-android-armeabi-v7a.apk` | 32 位 ARM Android 设备（`versionCode` `51`） |
+| **Android (`x86_64`)** | `opuix-v0.1.4-android-x86_64.apk` | 64 位 x86 模拟器与平板（`versionCode` `53`） |
+| **Android (`x86`)** | `opuix-v0.1.4-android-x86.apk` | 32 位 x86 模拟器与旧设备（`versionCode` `52`） |
+| **Android (`universal`)** | `opuix-v0.1.4-android-universal.apk` | 全架构通用安装包（`versionCode` `50`） |
+| **Windows (`x64`)** | `opuix-v0.1.4-windows-x64.jar` | 极简可执行 Fat JAR（`java -jar`，需本机 JDK 17+） |
+| **Linux (`x64`)** | `opuix-v0.1.4-linux-x64.jar` | 极简可执行 Fat JAR（`java -jar`，需本机 JDK 17+） |
+| **macOS (`arm64`)** | `opuix-v0.1.4-macos-arm64.dmg` | Apple Silicon 原生 Kotlin/Native 镜像（`< 15 MiB`，无需 JDK） |
+| **Web (`wasmJs`)** | `opuix-v0.1.4-web-demo.zip` | 静态 WebAssembly 演示包 |
+| **组件库 (Maven)** | `opuix-v0.1.4-maven-repo.zip` | 离线 Maven 仓库（含 `android` / `desktop` / `macosArm64` / `wasmJs`） |
 
 ```bash
 # Windows x64 极简可执行 Fat JAR（需本机 JDK 17+）
-java -jar opuix-v0.1.3-windows-x64.jar
+java -jar opuix-v0.1.4-windows-x64.jar
 
 # Linux x64 极简可执行 Fat JAR（需本机 JDK 17+）
-java -jar opuix-v0.1.3-linux-x64.jar
+java -jar opuix-v0.1.4-linux-x64.jar
 
-# macOS Apple Silicon (arm64)：挂载 opuix-v0.1.3-macos-arm64.dmg（原生二进制，无需 JDK）
+# macOS Apple Silicon (arm64)：挂载 opuix-v0.1.4-macos-arm64.dmg（原生二进制，无需 JDK）
 ```
 
 ### 从源码构建

@@ -240,7 +240,6 @@ class OpuixDesignTokensTest {
             "font/opuix_serif_var.ttf",
             "font/opuix_serif_italic_var.ttf",
             "font/opuix_mono_var.ttf",
-            "font/opuix_cjk_serif_display.ttf",
         )
         for (resourcePath in required) {
             val stream = loader.getResourceAsStream(resourcePath)
@@ -250,6 +249,12 @@ class OpuixDesignTokensTest {
                 bytes.size > 1024,
                 "Font resource unexpectedly empty/small: $resourcePath (${bytes.size}B)",
             )
+            if (resourcePath == "font/opuix_serif_var.ttf") {
+                assertTrue(
+                    bytes.size > 450 * 1024,
+                    "Desktop merged serif font unexpectedly small (CJK glyphs missing?): ${bytes.size}B",
+                )
+            }
         }
     }
 

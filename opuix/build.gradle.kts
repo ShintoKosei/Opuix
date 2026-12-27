@@ -9,7 +9,7 @@ plugins {
     `maven-publish`
 }
 
-val opuixVersion: String = providers.gradleProperty("opuixVersion").orElse("0.1.3").get()
+val opuixVersion: String = providers.gradleProperty("opuixVersion").orElse("0.1.4").get()
 
 group = "com.nl8526.opuix"
 version = opuixVersion

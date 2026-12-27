@@ -4,6 +4,17 @@ All notable changes to **Opuix** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.1.4] - 2026-12-27
+
+### Fixed & Improved / 修复与优化
+
+- **Merged Desktop & macOS Variable Serif + CJK Font / 桌面与 macOS 合并可变衬线中文字体**：Embedded the static `wght=465` Noto Serif SC display glyph subset directly into `opuix/src/desktopMain/resources/font/opuix_serif_var.ttf` (scaled to UPM 2000 with intact `fvar`/`gvar`/`STAT`/`HVAR` tables, keeping Newsreader Latin punctuation and removing the standalone Desktop fallback file), so Chinese editorial titles on Desktop JVM and macOS Native render with bundled serif glyphs instead of falling back to system PingFang/YaHei.
+  - 将静态 `wght=465` Noto Serif SC 衬线子集直接合并进桌面端/macOS `opuix_serif_var.ttf`（UPM 对齐至 2000 且完整保留 `fvar`/`gvar`/`STAT`/`HVAR` 变体表，保留 Newsreader 拉丁标点），解决 Skiko `FontMgrWithFallback` 优先回落系统黑体导致中文衬线标题无法生效的问题。
+- **Desktop JVM Dual-Axis Variable Font Settings / Desktop 端双轴可变字体生效**：Applied explicit `FontVariation.Settings` (`wght` + `opsz` for Sans/Serif, `wght` for Mono) in `OpuixTypography.desktop.kt`, bringing Desktop JVM typography parity with Android and macOS Native.
+  - 为 `OpuixTypography.desktop.kt` 完整启用 `wght`/`opsz` 双轴可变参数，使 Windows/Linux/macOS JVM 渲染字重与视觉字号与 Android/macOS 原生端保持一致。
+- **macOS Native Menu Bar & Lifecycle Delegates / macOS 原生菜单栏与窗口关闭退出**：Added strong top-level `NSApplicationDelegate` and `NSWindowDelegate` references plus a localized (Chinese/English) macOS `mainMenu` (`App`, `Edit`, `Window` with `windowsMenu`) supporting standard `⌘Q`, `⌘W`, `⌘H`, `⌥⌘H`, `⌘Z`, `⇧⌘Z`, `⌘X`, `⌘C`, `⌘V`, `⌘A`, `⌘M`, and `⌃⌘F` shortcuts, clean app activation on launch, and reliable process termination on window close.
+  - 在 `Main.macos.kt` 中以顶层强引用持有 `NSApplicationDelegate` 与 `NSWindowDelegate`，并构建中英文自适应原生菜单栏，完整支持 `⌘Q`/`⌘W`/`⌘C`/`⌘V`/`⌘A` 等快捷键及关闭窗口后进程干净退出。
+
 ## [v0.1.3] - 2026-12-27
 
 ### Changed / 变更

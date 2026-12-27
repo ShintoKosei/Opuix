@@ -26,7 +26,6 @@ REQUIRED_FONTS = (
     "font/opuix_serif_var.ttf",
     "font/opuix_serif_italic_var.ttf",
     "font/opuix_mono_var.ttf",
-    "font/opuix_cjk_serif_display.ttf",
 )
 
 NATIVE_EXTS = (".so", ".dll", ".dylib", ".a", ".jnilib")
@@ -324,7 +323,7 @@ def verify_fat_jar(jar_path: Path, target: str) -> None:
 
     print(
         f"[PASS] Verified {jar_path.name} ({target}): {size:,} B ({size / 1024 / 1024:.2f} MiB), "
-        f"MainKt OK, 6/6 fonts OK, {skiko_bin_name} SHA-256 OK, 0 foreign natives",
+        f"MainKt OK, {len(REQUIRED_FONTS)}/{len(REQUIRED_FONTS)} fonts OK, {skiko_bin_name} SHA-256 OK, 0 foreign natives",
         flush=True,
     )
 

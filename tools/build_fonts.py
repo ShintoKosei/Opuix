@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Iterable
 
 from fontTools.ttLib import TTFont
+from fontTools.ttLib.scaleUpem import scale_upem
 from fontTools.varLib.instancer import instantiateVariableFont
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -50,8 +51,9 @@ GALLERY_STRINGS_PATH = (
     / "GalleryStrings.kt"
 )
 
-# Hard raw byte cap for all 6 bundled font files in one platform directory (1,100 KB).
-MAX_TOTAL_BYTES = 1100 * 1024  # 1,126,400 bytes
+# Hard raw byte cap for bundled font files in one platform directory (1,160 KB).
+MAX_TOTAL_BYTES = 1160 * 1024  # 1,187,840 bytes
+DESKTOP_MERGED_SERIF_MIN_BYTES = 450 * 1024  # 450 KB
 CJK_STATIC_WEIGHT = 465
 
 DEFAULT_LOCAL_PROXY = "http://127.0.0.1:7897"
@@ -128,10 +130,13 @@ VARIABLE_FONT_SPECS: list[tuple[str, str, dict[str, tuple[float, float]]]] = [
 ]
 
 CJK_DISPLAY_FILENAME = "opuix_cjk_serif_display.ttf"
+SERIF_VAR_FILENAME = "opuix_serif_var.ttf"
 
-LOCKED_FILENAMES: list[str] = [spec[0] for spec in VARIABLE_FONT_SPECS] + [
+LOCKED_ANDROID_FILENAMES: list[str] = [spec[0] for spec in VARIABLE_FONT_SPECS] + [
     CJK_DISPLAY_FILENAME
 ]
+LOCKED_DESKTOP_FILENAMES: list[str] = [spec[0] for spec in VARIABLE_FONT_SPECS]
+LOCKED_FILENAMES: list[str] = LOCKED_ANDROID_FILENAMES
 
 # Matches CJK ideographs, CJK radicals/punctuation, and fullwidth forms.
 CJK_CHAR_RE = re.compile(
@@ -376,13 +381,115 @@ def install_licenses() -> None:
         print(f"  [license] {dst.relative_to(REPO_ROOT)}")
 
 
+def merge_cjk_into_variable_serif(
+    latin_serif_path: Path,
+    cjk_static_path: Path,
+    out_path: Path,
+) -> None:
+    """Embed static wght=465 CJK glyphs into Desktop/macOS dual-axis variable Newsreader.
+
+    Skiko's FontMgrWithFallback prefers system CJK sans fonts (PingFang/YaHei) over
+    separately preloaded fallback families. Embedding CJK glyphs directly inside
+    `opuix_serif_var.ttf` preserves full Newsreader `[opsz, wght]` variations while
+    guaranteeing bundled Noto Serif SC display rendering for CJK editorial titles.
+    """
+    with TTFont(latin_serif_path) as nr_tt, TTFont(cjk_static_path) as cjk_tt:
+        latin_cmap = nr_tt.getBestCmap() or {}
+        cjk_cmap = cjk_tt.getBestCmap() or {}
+
+        # Drop overlapping codepoints so Latin punctuation stays Newsreader.
+        non_overlapping_cjk: dict[int, str] = {
+            cp: gname for cp, gname in cjk_cmap.items() if cp not in latin_cmap
+        }
+
+        # Scale CJK static outlines & metrics from UPM 1000 to Newsreader UPM (2000).
+        scale_upem(cjk_tt, nr_tt["head"].unitsPerEm)
+
+        hvar_table = nr_tt["HVAR"].table
+        if hvar_table.AdvWidthMap is None:
+            raise AssertionError(
+                f"{latin_serif_path.name} missing HVAR.table.AdvWidthMap"
+            )
+        var_data0 = hvar_table.VarStore.VarData[0]
+        if not var_data0.Item or any(v != 0 for v in var_data0.Item[0]):
+            raise AssertionError(
+                f"{latin_serif_path.name} HVAR VarStore outer 0 / item 0 is not zero-delta: "
+                f"{var_data0.Item[:1]}"
+            )
+
+        cjk_glyf = cjk_tt["glyf"]
+        cjk_hmtx = cjk_tt["hmtx"].metrics
+
+        # Keep only glyphs referenced by non-overlapping CJK codepoints (plus any composite parts).
+        referenced: set[str] = set()
+        queue = list(non_overlapping_cjk.values())
+        while queue:
+            g = queue.pop()
+            if g == ".notdef" or g in referenced:
+                continue
+            referenced.add(g)
+            glyph_obj = cjk_glyf[g]
+            if glyph_obj.isComposite():
+                for comp in glyph_obj.components:
+                    if comp.glyphName not in referenced:
+                        queue.append(comp.glyphName)
+
+        glyph_order = list(nr_tt.getGlyphOrder())
+        nr_glyf = nr_tt["glyf"]
+        nr_hmtx = nr_tt["hmtx"].metrics
+        nr_gvar = nr_tt["gvar"].variations
+        adv_map = hvar_table.AdvWidthMap.mapping
+
+        appended = 0
+        for gname in cjk_tt.getGlyphOrder():
+            if gname == ".notdef" or gname not in referenced:
+                continue
+            new_name = f"cjk_{gname}"
+            glyph_obj = cjk_glyf[gname]
+            if glyph_obj.isComposite():
+                for comp in glyph_obj.components:
+                    comp.glyphName = f"cjk_{comp.glyphName}"
+            glyph_order.append(new_name)
+            nr_glyf[new_name] = glyph_obj
+            nr_hmtx[new_name] = cjk_hmtx[gname]
+            nr_gvar[new_name] = []
+            # VarStore outer 0 / item 0 is verified zero delta -> static CJK advance width.
+            adv_map[new_name] = 0
+            appended += 1
+
+        nr_tt.setGlyphOrder(glyph_order)
+        nr_tt["maxp"].numGlyphs = len(glyph_order)
+
+        unicode_subtables = [st for st in nr_tt["cmap"].tables if st.isUnicode()]
+        if not unicode_subtables:
+            raise AssertionError(f"{latin_serif_path.name} has no Unicode cmap subtables")
+        for subtable in unicode_subtables:
+            for cp, gname in non_overlapping_cjk.items():
+                if cp <= 0xFFFF or subtable.format != 4:
+                    subtable.cmap[cp] = f"cjk_{gname}"
+
+        nr_tt.save(out_path)
+
+    print(
+        f"  [merged] desktop {out_path.name}: {out_path.stat().st_size:,} B "
+        f"(+{appended} CJK glyphs, {len(non_overlapping_cjk)} CJK codepoints)"
+    )
+
+
 def mirror_to_desktop() -> None:
     DESKTOP_FONT_DIR.mkdir(parents=True, exist_ok=True)
     for existing in DESKTOP_FONT_DIR.glob("*.ttf"):
-        if existing.name not in LOCKED_FILENAMES:
+        if existing.name not in LOCKED_DESKTOP_FILENAMES:
             existing.unlink()
-    for name in LOCKED_FILENAMES:
-        shutil.copyfile(ANDROID_FONT_DIR / name, DESKTOP_FONT_DIR / name)
+    for name in LOCKED_DESKTOP_FILENAMES:
+        if name == SERIF_VAR_FILENAME:
+            merge_cjk_into_variable_serif(
+                ANDROID_FONT_DIR / SERIF_VAR_FILENAME,
+                ANDROID_FONT_DIR / CJK_DISPLAY_FILENAME,
+                DESKTOP_FONT_DIR / SERIF_VAR_FILENAME,
+            )
+        else:
+            shutil.copyfile(ANDROID_FONT_DIR / name, DESKTOP_FONT_DIR / name)
 
 
 def verify_variable_axes(
@@ -421,51 +528,135 @@ def verify_all() -> int:
         else set()
     )
 
-    # 1. Verify exact file presence & byte-identity across Android and Desktop dirs.
-    for d in (ANDROID_FONT_DIR, DESKTOP_FONT_DIR):
+    # 1. Verify exact file presence across Android (6 files) and Desktop (5 files).
+    dir_specs = [
+        (ANDROID_FONT_DIR, LOCKED_ANDROID_FILENAMES),
+        (DESKTOP_FONT_DIR, LOCKED_DESKTOP_FILENAMES),
+    ]
+    for d, expected_names in dir_specs:
         if not d.exists():
             errors.append(f"Missing directory: {d.relative_to(REPO_ROOT)}")
         else:
             actual_ttfs = sorted(p.name for p in d.glob("*.ttf"))
-            expected_sorted = sorted(LOCKED_FILENAMES)
+            expected_sorted = sorted(expected_names)
             if actual_ttfs != expected_sorted:
                 errors.append(
                     f"Unexpected TTF set in {d.relative_to(REPO_ROOT)}: "
                     f"got {actual_ttfs}, expected {expected_sorted}"
                 )
 
-    total_bytes = 0
+    android_total_bytes = 0
+    desktop_total_bytes = 0
     report_rows: list[str] = []
 
     if not errors:
         for dst_name, _, expected_axes in VARIABLE_FONT_SPECS:
             a_path = ANDROID_FONT_DIR / dst_name
             d_path = DESKTOP_FONT_DIR / dst_name
-            if sha256_file(a_path) != sha256_file(d_path):
+            a_size = a_path.stat().st_size
+            d_size = d_path.stat().st_size
+            android_total_bytes += a_size
+            desktop_total_bytes += d_size
+
+            if dst_name != SERIF_VAR_FILENAME and sha256_file(a_path) != sha256_file(d_path):
                 errors.append(f"Byte mismatch between Android & Desktop for {dst_name}")
-            size = a_path.stat().st_size
-            total_bytes += size
+
             try:
-                axes = verify_variable_axes(a_path, expected_axes)
+                axes = verify_variable_axes(a_path, expected_axes, label=f"android {dst_name}")
                 axes_str = ", ".join(
                     f"{tag}={mn:g}..{mx:g} (def={df:g})"
                     for tag, (mn, df, mx) in axes.items()
                 )
-                report_rows.append(
-                    f"  {dst_name:30s} {size:7,d} B ({size / 1024:6.1f} KB) | fvar: {axes_str}"
-                )
+                if dst_name != SERIF_VAR_FILENAME:
+                    report_rows.append(
+                        f"  {dst_name:30s} {a_size:7,d} B ({a_size / 1024:6.1f} KB) | fvar: {axes_str}"
+                    )
+                else:
+                    report_rows.append(
+                        f"  android/{dst_name:22s} {a_size:7,d} B ({a_size / 1024:6.1f} KB) | fvar: {axes_str}"
+                    )
             except AssertionError as exc:
                 errors.append(str(exc))
 
-        # Verify static CJK serif display font.
-        cjk_a = ANDROID_FONT_DIR / CJK_DISPLAY_FILENAME
-        cjk_d = DESKTOP_FONT_DIR / CJK_DISPLAY_FILENAME
-        if sha256_file(cjk_a) != sha256_file(cjk_d):
+        # Verify Desktop merged variable serif (Newsreader + static wght=465 Noto Serif SC).
+        desktop_serif = DESKTOP_FONT_DIR / SERIF_VAR_FILENAME
+        desktop_serif_size = desktop_serif.stat().st_size
+        if desktop_serif_size <= DESKTOP_MERGED_SERIF_MIN_BYTES:
             errors.append(
-                f"Byte mismatch between Android & Desktop for {CJK_DISPLAY_FILENAME}"
+                f"Desktop {SERIF_VAR_FILENAME} size {desktop_serif_size:,} B "
+                f"({desktop_serif_size / 1024:.1f} KB) must exceed 450 KB (CJK glyphs missing?)"
             )
+        try:
+            d_axes = verify_variable_axes(
+                desktop_serif,
+                {"opsz": (6.0, 72.0), "wght": (200.0, 800.0)},
+                label=f"desktop {SERIF_VAR_FILENAME}",
+            )
+            d_axes_str = ", ".join(
+                f"{tag}={mn:g}..{mx:g} (def={df:g})"
+                for tag, (mn, df, mx) in d_axes.items()
+            )
+            with TTFont(desktop_serif) as dtt:
+                d_cmap = dtt.getBestCmap() or {}
+                if 0x41 not in d_cmap:
+                    errors.append(f"Desktop {SERIF_VAR_FILENAME} missing Latin 'A' (0x41)")
+                if 0x5750 not in d_cmap:
+                    errors.append(f"Desktop {SERIF_VAR_FILENAME} missing CJK U+5750")
+                missing_d_gs = sorted(ch for ch in gs_cjk if ord(ch) not in d_cmap)
+                missing_d_all = sorted(ch for ch in all_kt_cjk if ord(ch) not in d_cmap)
+                if missing_d_gs:
+                    errors.append(
+                        f"Desktop {SERIF_VAR_FILENAME} missing {len(missing_d_gs)} "
+                        f"GalleryStrings.kt CJK chars: {''.join(missing_d_gs[:30])}"
+                    )
+                if missing_d_all:
+                    errors.append(
+                        f"Desktop {SERIF_VAR_FILENAME} missing {len(missing_d_all)} "
+                        f".kt CJK chars: {''.join(missing_d_all[:30])}"
+                    )
+                d_order = dtt.getGlyphOrder()
+                d_gvar = dtt["gvar"].variations
+                missing_gvar = [g for g in d_order if g not in d_gvar]
+                if missing_gvar:
+                    errors.append(
+                        f"Desktop {SERIF_VAR_FILENAME} gvar missing {len(missing_gvar)} glyphs"
+                    )
+                hvar_table = dtt["HVAR"].table
+                if hvar_table.AdvWidthMap is None:
+                    errors.append(f"Desktop {SERIF_VAR_FILENAME} missing HVAR AdvWidthMap")
+                else:
+                    adv_map = hvar_table.AdvWidthMap.mapping
+                    var_datas = hvar_table.VarStore.VarData
+                    missing_hvar = [g for g in d_order if g not in adv_map]
+                    if missing_hvar:
+                        errors.append(
+                            f"Desktop {SERIF_VAR_FILENAME} HVAR AdvWidthMap missing {len(missing_hvar)} glyphs"
+                        )
+                    else:
+                        for g in d_order:
+                            idx = adv_map[g]
+                            outer = idx >> 16
+                            inner = idx & 0xFFFF
+                            if outer >= len(var_datas) or inner >= var_datas[outer].ItemCount:
+                                errors.append(
+                                    f"Desktop {SERIF_VAR_FILENAME} invalid HVAR VarIdx ({outer},{inner}) for {g}"
+                                )
+                                break
+                # Smoke-test variable instantiation to confirm HVAR/gvar/fvar/STAT compile cleanly.
+                inst = instantiateVariableFont(dtt, {"wght": 430, "opsz": 20}, inplace=False)
+                inst.close()
+                report_rows.append(
+                    f"  desktop/{SERIF_VAR_FILENAME:22s} {desktop_serif_size:7,d} B "
+                    f"({desktop_serif_size / 1024:6.1f} KB) | fvar: {d_axes_str}, "
+                    f"glyphs={len(d_order)}, cmap={len(d_cmap)}, CJK=100%"
+                )
+        except AssertionError as exc:
+            errors.append(str(exc))
+
+        # Verify Android static CJK serif display font (unchanged 6-file Android layout).
+        cjk_a = ANDROID_FONT_DIR / CJK_DISPLAY_FILENAME
         cjk_size = cjk_a.stat().st_size
-        total_bytes += cjk_size
+        android_total_bytes += cjk_size
 
         with TTFont(cjk_a) as tt:
             if "fvar" in tt:
@@ -490,17 +681,18 @@ def verify_all() -> int:
                 )
             cjk_glyphs = len(tt.getGlyphOrder())
             report_rows.append(
-                f"  {CJK_DISPLAY_FILENAME:30s} {cjk_size:7,d} B ({cjk_size / 1024:6.1f} KB) | "
+                f"  android/{CJK_DISPLAY_FILENAME:22s} {cjk_size:7,d} B ({cjk_size / 1024:6.1f} KB) | "
                 f"static wght={weight_class}, cmap={len(cmap)} chars, glyphs={cjk_glyphs}, "
                 f"GalleryStrings={len(gs_cjk)}/{len(gs_cjk)} (100%), all .kt={len(all_kt_cjk)}/{len(all_kt_cjk)} (100%)"
             )
 
-    # 2. Verify total size cap.
-    if total_bytes > MAX_TOTAL_BYTES:
-        errors.append(
-            f"Single-platform font total {total_bytes:,} B ({total_bytes / 1024:.1f} KB) "
-            f"exceeds cap {MAX_TOTAL_BYTES:,} B ({MAX_TOTAL_BYTES / 1024:.1f} KB)"
-        )
+    # 2. Verify total size caps for both Android (6 files) and Desktop (5 files).
+    for label, total in (("Android (6 files)", android_total_bytes), ("Desktop (5 files)", desktop_total_bytes)):
+        if total > MAX_TOTAL_BYTES:
+            errors.append(
+                f"{label} font total {total:,} B ({total / 1024:.1f} KB) "
+                f"exceeds cap {MAX_TOTAL_BYTES:,} B ({MAX_TOTAL_BYTES / 1024:.1f} KB)"
+            )
 
     # 3. Verify license files.
     for lic in OFL_LICENSE_FILES:
@@ -520,8 +712,12 @@ def verify_all() -> int:
     for row in report_rows:
         print(row)
     print(
-        f"  {'TOTAL (1 platform)':30s} {total_bytes:7,d} B ({total_bytes / 1024:6.1f} KB) "
-        f"/ cap {MAX_TOTAL_BYTES / 1024:.1f} KB | Android == Desktop: "
+        f"  {'TOTAL Android (6 files)':30s} {android_total_bytes:7,d} B ({android_total_bytes / 1024:6.1f} KB) "
+        f"/ cap {MAX_TOTAL_BYTES / 1024:.1f} KB"
+    )
+    print(
+        f"  {'TOTAL Desktop (5 files)':30s} {desktop_total_bytes:7,d} B ({desktop_total_bytes / 1024:6.1f} KB) "
+        f"/ cap {MAX_TOTAL_BYTES / 1024:.1f} KB | 4 Latin fonts match Android: "
         f"{'OK' if not any('Byte mismatch' in e for e in errors) else 'FAIL'}"
     )
     print(f"  Licenses verified: {', '.join(OFL_LICENSE_FILES + ['Fluent-MIT.txt'])}")

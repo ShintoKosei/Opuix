@@ -315,8 +315,7 @@ jobs:
             --expect-resource font/opuix_sans_italic_var.ttf \
             --expect-resource font/opuix_serif_var.ttf \
             --expect-resource font/opuix_serif_italic_var.ttf \
-            --expect-resource font/opuix_mono_var.ttf \
-            --expect-resource font/opuix_cjk_serif_display.ttf
+            --expect-resource font/opuix_mono_var.ttf
           BIN_BYTES=$(stat -c%s "$APP_SRC/Contents/MacOS/OpuixGallery")
           DMG_BYTES=$(stat -c%s "dist/opuix-${RELEASE_TAG}-macos-arm64.dmg")
           {

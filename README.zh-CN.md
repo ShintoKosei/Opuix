@@ -44,7 +44,7 @@
 
 - **零 Material3 依赖**：直接基于 `androidx.compose.foundation` 编写，从根源消除隐式主题干扰、多余阴影与传递性体积冗余。
 - **四层暖中性表面层级**：以细腻的明度阶梯（`bg`、`surfaceSheet`、`surfaceAlt`、`surfaceComposer`）与 `0.75dp` 细线描边塑造通透秩序，兼顾暖纸浅色与深邃暖黑模式。
-- **双轴可变排版体系**：内置 **Inter v4**、**Newsreader**、**JetBrains Mono** 及轻量静态 `wght=465` **Noto Serif SC** 中文衬线子集（单平台严格控制在 `1,100 KB` 内），精细校准 `550` 强调字重、`420`/`430` 衬线字重与等宽数字（`tnum`）。
+- **双轴可变排版体系**：内置 **Inter v4**、**Newsreader**、**JetBrains Mono** 及轻量静态 `wght=465` **Noto Serif SC** 中文衬线子集（桌面端与 macOS 直接合并入 `opuix_serif_var.ttf`，单平台严格控制在 `1,160 KB` 内），精细校准 `550` 强调字重、`420`/`430` 衬线字重与等宽数字（`tnum`）。
 - **纯 Kotlin OKLCH 莫奈引擎**：零外部依赖的运行时感知色板派生算法，完整支持 `9` 种 `PaletteStyle` 风格与 `Spec2021 / Spec2025` 双规范。
 - **120Hz 阻尼弹簧物理动效**：涵盖点击原点圆形亮暗遮罩切换、弹性双层底栏横滑预览、AOSP 预测性返回退场、变形输入胶囊与顺滑触感滑块。
 - **147 枚配对矢量图标与双语展厅**：统一 `20×20` 线框/实心 `OpuixIcons` 图标目录，配套支持「跟随系统 / 简体中文 / English」热切换与移动端 / `1280×800` 桌面端 / WebAssembly 自适应展厅。
@@ -85,7 +85,7 @@ includeBuild("../Opuix") {
 
 // build.gradle.kts
 dependencies {
-    implementation("com.nl8526.opuix:opuix:0.1.3")
+    implementation("com.nl8526.opuix:opuix:0.1.4")
 }
 ```
 
@@ -99,29 +99,29 @@ dependencies {
 
 ## 运行交互式展厅 (`:gallery` 与 `:androidApp`)
 
-### 直接运行 Release 发行包（`v0.1.3`）
+### 直接运行 Release 发行包（`v0.1.4`）
 
 | 平台 / 架构 | Release 发行文件 | 说明 |
 | :--- | :--- | :--- |
-| **Android (`arm64-v8a`)** | `opuix-v0.1.3-android-arm64-v8a.apk` | 主流 64 位 ARM 手机与平板推荐（`versionCode` `44`） |
-| **Android (`armeabi-v7a`)** | `opuix-v0.1.3-android-armeabi-v7a.apk` | 32 位 ARM Android 设备（`versionCode` `41`） |
-| **Android (`x86_64`)** | `opuix-v0.1.3-android-x86_64.apk` | 64 位 x86 模拟器与平板（`versionCode` `43`） |
-| **Android (`x86`)** | `opuix-v0.1.3-android-x86.apk` | 32 位 x86 模拟器与旧设备（`versionCode` `42`） |
-| **Android (`universal`)** | `opuix-v0.1.3-android-universal.apk` | 全架构通用安装包（`versionCode` `40`） |
-| **Windows (`x64`)** | `opuix-v0.1.3-windows-x64.jar` | 极简可执行 Fat JAR（`java -jar`，需本机 JDK 17+） |
-| **Linux (`x64`)** | `opuix-v0.1.3-linux-x64.jar` | 极简可执行 Fat JAR（`java -jar`，需本机 JDK 17+） |
-| **macOS (`arm64`)** | `opuix-v0.1.3-macos-arm64.dmg` | Apple Silicon 原生 Kotlin/Native 镜像（`< 15 MiB`，无需 JDK） |
-| **Web (`wasmJs`)** | `opuix-v0.1.3-web-demo.zip` | 静态 WebAssembly 演示包（同步部署于 `/demo/`） |
-| **组件库 (Maven)** | `opuix-v0.1.3-maven-repo.zip` | 离线 Maven 仓库（含 `android` / `desktop` / `macosArm64` / `wasmJs`） |
+| **Android (`arm64-v8a`)** | `opuix-v0.1.4-android-arm64-v8a.apk` | 主流 64 位 ARM 手机与平板推荐（`versionCode` `54`） |
+| **Android (`armeabi-v7a`)** | `opuix-v0.1.4-android-armeabi-v7a.apk` | 32 位 ARM Android 设备（`versionCode` `51`） |
+| **Android (`x86_64`)** | `opuix-v0.1.4-android-x86_64.apk` | 64 位 x86 模拟器与平板（`versionCode` `53`） |
+| **Android (`x86`)** | `opuix-v0.1.4-android-x86.apk` | 32 位 x86 模拟器与旧设备（`versionCode` `52`） |
+| **Android (`universal`)** | `opuix-v0.1.4-android-universal.apk` | 全架构通用安装包（`versionCode` `50`） |
+| **Windows (`x64`)** | `opuix-v0.1.4-windows-x64.jar` | 极简可执行 Fat JAR（`java -jar`，需本机 JDK 17+） |
+| **Linux (`x64`)** | `opuix-v0.1.4-linux-x64.jar` | 极简可执行 Fat JAR（`java -jar`，需本机 JDK 17+） |
+| **macOS (`arm64`)** | `opuix-v0.1.4-macos-arm64.dmg` | Apple Silicon 原生 Kotlin/Native 镜像（`< 15 MiB`，无需 JDK） |
+| **Web (`wasmJs`)** | `opuix-v0.1.4-web-demo.zip` | 静态 WebAssembly 演示包（同步部署于 `/demo/`） |
+| **组件库 (Maven)** | `opuix-v0.1.4-maven-repo.zip` | 离线 Maven 仓库（含 `android` / `desktop` / `macosArm64` / `wasmJs`） |
 
 ```bash
 # Windows x64 极简可执行 Fat JAR（需本机 JDK 17+）
-java -jar opuix-v0.1.3-windows-x64.jar
+java -jar opuix-v0.1.4-windows-x64.jar
 
 # Linux x64 极简可执行 Fat JAR（需本机 JDK 17+）
-java -jar opuix-v0.1.3-linux-x64.jar
+java -jar opuix-v0.1.4-linux-x64.jar
 
-# macOS Apple Silicon (arm64)：挂载 opuix-v0.1.3-macos-arm64.dmg（Kotlin/Native 原生二进制，无需 JDK）
+# macOS Apple Silicon (arm64)：挂载 opuix-v0.1.4-macos-arm64.dmg（Kotlin/Native 原生二进制，无需 JDK）
 ```
 
 ### 从源码构建
