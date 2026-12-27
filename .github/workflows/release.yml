@@ -545,10 +545,11 @@ jobs:
           set -euo pipefail
           test "$CRASH_DETECTED" = "false"
           python3 - <<'PY'
-          import os, pathlib, struct
+          import hashlib, os, pathlib, struct
 
           out_dir = pathlib.Path("idroid-ios-verify")
           rows = []
+          digests = {}
           for name in ("01-opuix-ios-launch.png", "02-opuix-ios-after-tap.png"):
               p = out_dir / name
               if not p.is_file():
@@ -561,24 +562,50 @@ jobs:
               w, h = struct.unpack(">II", data[16:24])
               if (w, h) != (1170, 2532):
                   raise SystemExit(f"Unexpected dimensions {w}x{h} for {p}; expected 1170x2532")
-              rows.append((name, w, h, len(data)))
+              digest = hashlib.sha256(data).hexdigest()
+              digests[name] = digest
+              rows.append((name, w, h, len(data), digest))
+
+          if digests["01-opuix-ios-launch.png"] == digests["02-opuix-ios-after-tap.png"]:
+              raise SystemExit(
+                  f"Screenshots are identical after tap (sha256={digests['01-opuix-ios-launch.png']})"
+              )
+
+          install_diag = out_dir / "install-diag.log"
+          if not install_diag.is_file():
+              raise SystemExit(f"Missing guest diagnostic log: {install_diag}")
+          diag_text = install_diag.read_text(encoding="utf-8", errors="replace").strip()
+          print("--- install-diag.log ---\n" + diag_text + "\n--- end install-diag.log ---")
+          if "foreground_verified=1" not in diag_text:
+              raise SystemExit("install-diag.log missing foreground_verified=1")
+          if "frontmost=com.nl8526.opuix.gallery" not in diag_text:
+              raise SystemExit("install-diag.log missing frontmost=com.nl8526.opuix.gallery")
 
           os_log = out_dir / "os_log.txt"
           verify_lines = []
+          has_verify_line = False
+          has_verify_ok = False
           if os_log.is_file():
               for line in os_log.read_text(encoding="utf-8", errors="replace").splitlines():
                   if "OPUIX_IOS_VERIFY" in line or "OPUIX_IOS_TAP" in line:
                       verify_lines.append(line.strip())
+                  if "OPUIX_IOS_VERIFY" in line:
+                      has_verify_line = True
+                      if "OK|fonts=5|" in line:
+                          has_verify_ok = True
+          if has_verify_line and not has_verify_ok:
+              raise SystemExit(f"OPUIX_IOS_VERIFY did not report OK|fonts=5|: {verify_lines}")
 
           summary_path = os.environ.get("GITHUB_STEP_SUMMARY", "")
           if summary_path:
               with open(summary_path, "a", encoding="utf-8") as fh:
                   fh.write("### iOS 27.2.1 Headless Boot Verification\n\n")
                   fh.write(f"- **crash-detected:** `{os.environ.get('CRASH_DETECTED')}`\n")
-                  for name, w, h, sz in rows:
-                      fh.write(f"- `{name}`: `{w}x{h}` ({sz:,} B)\n")
+                  for name, w, h, sz, digest in rows:
+                      fh.write(f"- `{name}`: `{w}x{h}` ({sz:,} B, `sha256:{digest[:16]}`)\n")
+                  fh.write("\n#### `install-diag.log`\n\n```text\n" + diag_text + "\n```\n")
                   if verify_lines:
-                      fh.write("\n```text\n" + "\n".join(verify_lines) + "\n```\n")
+                      fh.write("\n#### Runtime log markers\n\n```text\n" + "\n".join(verify_lines) + "\n```\n")
           print("OK:", rows, verify_lines)
           PY
 
@@ -659,10 +686,19 @@ jobs:
 
       - name: Publish to GitHub Packages on tag push
         if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
         env:
           GITHUB_ACTOR: ${{ github.actor }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: ./gradlew :opuix:publishAllPublicationsToGitHubPackagesRepository -PopuixVersion="$RELEASE_VERSION" --no-daemon --stacktrace
+        run: |
+          set -euo pipefail
+          POM_URL="https://maven.pkg.github.com/ShintoKosei/Opuix/com/nl8526/opuix/opuix/${RELEASE_VERSION}/opuix-${RELEASE_VERSION}.pom"
+          HTTP_CODE="$(curl -s -o /dev/null -w '%{http_code}' -u "${GITHUB_ACTOR}:${GITHUB_TOKEN}" "${POM_URL}" || true)"
+          if [ "${HTTP_CODE}" = "200" ]; then
+            echo "GitHub Packages already contains com.nl8526.opuix:opuix:${RELEASE_VERSION} (HTTP 200); skipping duplicate publish."
+            exit 0
+          fi
+          ./gradlew :opuix:publishAllPublicationsToGitHubPackagesRepository -PopuixVersion="$RELEASE_VERSION" --no-daemon --stacktrace
 
       - uses: actions/upload-artifact@v7
         with:
