@@ -109,7 +109,7 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-home-cache-cleanup: true
+          cache-cleanup: on-success
 
       - name: Run Desktop tests, compile macOS arm64 KMP & assemble Android Debug APK
         run: ./gradlew :opuix:desktopTest :gallery:compileKotlinDesktop :opuix:compileKotlinMacosArm64 :gallery:compileKotlinMacosArm64 :androidApp:assembleDebug --no-daemon --stacktrace
@@ -153,7 +153,7 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-home-cache-cleanup: true
+          cache-cleanup: on-success
 
       - name: Compile Desktop Gallery
         shell: bash
@@ -177,7 +177,7 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-home-cache-cleanup: true
+          cache-cleanup: on-success
 
       - name: Cache macOS Cross SDK & Konan
         uses: actions/cache@v6
@@ -280,7 +280,7 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-home-cache-cleanup: true
+          cache-cleanup: on-success
 
       - name: Build WasmJS Demo into docs/public/demo
         shell: bash

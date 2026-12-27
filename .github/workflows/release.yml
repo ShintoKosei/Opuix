@@ -96,7 +96,7 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-home-cache-cleanup: true
+          cache-cleanup: on-success
 
       - name: Decode optional Android signing keystore
         id: keystore
@@ -207,7 +207,7 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-home-cache-cleanup: true
+          cache-cleanup: on-success
 
       - name: Package & Verify Windows x64 Slim Fat JAR (ProGuard + 7z ultra-deflate)
         if: matrix.arch == 'x64'
@@ -360,7 +360,7 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-home-cache-cleanup: true
+          cache-cleanup: on-success
 
       - name: Package WebAssembly Demo (.zip, -Oz + 7z ultra-deflate)
         shell: bash
@@ -402,7 +402,7 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-home-cache-cleanup: true
+          cache-cleanup: on-success
 
       - name: Test & Stage Maven Repository
         shell: bash
