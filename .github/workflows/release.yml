@@ -402,7 +402,7 @@ jobs:
           FW_HDR="gallery/build/bin/iosArm64/releaseFramework/OpuixGallery.framework/Headers/OpuixGallery.h"
           test -s "$FW_BIN"
           file "$FW_BIN"
-          file "$FW_BIN" | grep -q "Mach-O 64-bit dynamically linked shared library arm64"
+          file "$FW_BIN" | grep -Eq "Mach-O 64-bit.*arm64.*dynamically linked shared library"
           grep -q "OpuixIosBridge" "$FW_HDR"
 
       - name: Compile Objective-C iOS Host Binary
