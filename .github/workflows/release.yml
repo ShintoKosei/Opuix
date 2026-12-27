@@ -241,7 +241,7 @@ jobs:
 
       - name: Setup macOS Cross-Link Toolchain & SDK (Linux)
         if: matrix.arch == 'arm64'
-        uses: ShintoKosei/macos-cross-action/actions/setup@v1
+        uses: ShintoKosei/apple-cross-action/actions/setup@v1
         with:
           accept-apple-sdk-license: "true"
           sdk-cache-dir: "/tmp/macos-cross-sdk-cache"
@@ -250,7 +250,7 @@ jobs:
       - name: Setup Kotlin/Native macOS arm64 Cross-Linking
         if: matrix.arch == 'arm64'
         id: kn
-        uses: ShintoKosei/macos-cross-action/actions/setup-kotlin-native@v1
+        uses: ShintoKosei/apple-cross-action/actions/setup-kotlin-native@v1
         with:
           kotlin-version: "2.5.0"
           compose-version: "1.13.0"
@@ -279,7 +279,7 @@ jobs:
       - name: Package & Sign Native macOS arm64 .app & UDIF .dmg
         if: matrix.arch == 'arm64'
         id: package_macos
-        uses: ShintoKosei/macos-cross-action/actions/package@v1
+        uses: ShintoKosei/apple-cross-action/actions/package@v1
         with:
           app-name: "OpuixGallery"
           bundle-id: "com.nl8526.opuix.gallery"
@@ -374,7 +374,7 @@ jobs:
             macos-cross-v1.2-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Setup macOS & iOS Cross-Link Toolchain (Linux, Zero-Secret)
-        uses: ShintoKosei/macos-cross-action/actions/setup@v1
+        uses: ShintoKosei/apple-cross-action/actions/setup@v1
         with:
           accept-apple-sdk-license: "true"
           sdk-cache-dir: "/tmp/macos-cross-sdk-cache"
@@ -382,7 +382,7 @@ jobs:
           ios-deployment-target: "16.0"
 
       - name: Setup Kotlin/Native ios_arm64 Cross-Linking
-        uses: ShintoKosei/macos-cross-action/actions/setup-kotlin-native@v1
+        uses: ShintoKosei/apple-cross-action/actions/setup-kotlin-native@v1
         with:
           kotlin-version: "2.5.0"
           compose-version: "1.13.0"
@@ -428,7 +428,7 @@ jobs:
 
       - name: Package & Ad-Hoc Sign iOS arm64 .ipa
         id: package_ios
-        uses: ShintoKosei/macos-cross-action/actions/package-ipa@v1
+        uses: ShintoKosei/apple-cross-action/actions/package-ipa@v1
         with:
           app-name: "OpuixGallery"
           display-name: "Opuix Gallery"
@@ -448,7 +448,7 @@ jobs:
           check-linkage: "true"
 
       - name: Independently Verify Packaged iOS .ipa
-        uses: ShintoKosei/macos-cross-action/actions/verify@v1
+        uses: ShintoKosei/apple-cross-action/actions/verify@v1
         with:
           path: "dist/opuix-${{ env.RELEASE_TAG }}-ios-arm64-nosign.ipa"
           arches: "arm64"

@@ -62,7 +62,7 @@ maven {
 | **Android (`x86_64`)** | `opuix-v0.1.5-android-x86_64.apk` | 64 位 x86 模拟器与平板（`versionCode` `63`） |
 | **Android (`x86`)** | `opuix-v0.1.5-android-x86.apk` | 32 位 x86 模拟器与旧设备（`versionCode` `62`） |
 | **Android (`universal`)** | `opuix-v0.1.5-android-universal.apk` | 全架构通用安装包（`versionCode` `60`） |
-| **iOS (`arm64`)** | `opuix-v0.1.5-ios-arm64-nosign.ipa` | 免签侧载包（AltStore / SideStore / Sideloadly / Feather / TrollStore）；由 `ubuntu-24.04` 经 `macos-cross-action@v1` 零密钥直出，并在 `ubuntu-24.04-arm` 无头 iOS `27.2.1` 实跑截屏验证 |
+| **iOS (`arm64`)** | `opuix-v0.1.5-ios-arm64-nosign.ipa` | 免签侧载包（AltStore / SideStore / Sideloadly / Feather / TrollStore）；由 `ubuntu-24.04` 经 `apple-cross-action@v1` 零密钥直出，并在 `ubuntu-24.04-arm` 无头 iOS `27.2.1` 实跑截屏验证 |
 | **Windows (`x64`)** | `opuix-v0.1.5-windows-x64.jar` | 极简可执行 Fat JAR（`java -jar`，需本机 JDK 17+） |
 | **Linux (`x64`)** | `opuix-v0.1.5-linux-x64.jar` | 极简可执行 Fat JAR（`java -jar`，需本机 JDK 17+） |
 | **macOS (`arm64`)** | `opuix-v0.1.5-macos-arm64.dmg` | Apple Silicon 原生 Kotlin/Native 镜像（`< 15 MiB`，无需 JDK） |
