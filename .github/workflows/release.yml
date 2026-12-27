@@ -692,13 +692,33 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          POM_URL="https://maven.pkg.github.com/ShintoKosei/Opuix/com/nl8526/opuix/opuix/${RELEASE_VERSION}/opuix-${RELEASE_VERSION}.pom"
-          HTTP_CODE="$(curl -s -o /dev/null -w '%{http_code}' -u "${GITHUB_ACTOR}:${GITHUB_TOKEN}" "${POM_URL}" || true)"
-          if [ "${HTTP_CODE}" = "200" ]; then
-            echo "GitHub Packages already contains com.nl8526.opuix:opuix:${RELEASE_VERSION} (HTTP 200); skipping duplicate publish."
+          BASE_URL="https://maven.pkg.github.com/ShintoKosei/Opuix/com/nl8526/opuix"
+          PAIRS=(
+            "Android:opuix-android"
+            "Desktop:opuix-desktop"
+            "IosArm64:opuix-iosarm64"
+            "KotlinMultiplatform:opuix"
+            "MacosArm64:opuix-macosarm64"
+            "WasmJs:opuix-wasm-js"
+          )
+          TASKS=()
+          for pair in "${PAIRS[@]}"; do
+            pub="${pair%%:*}"
+            art="${pair#*:}"
+            pom_url="${BASE_URL}/${art}/${RELEASE_VERSION}/${art}-${RELEASE_VERSION}.pom"
+            code="$(curl -s -o /dev/null -w '%{http_code}' -u "${GITHUB_ACTOR}:${GITHUB_TOKEN}" "${pom_url}" || true)"
+            echo "Probe ${art}:${RELEASE_VERSION} -> HTTP ${code}"
+            if [ "${code}" = "200" ] || [ "${code}" = "302" ] || [ "${code}" = "307" ]; then
+              echo "  Already published; skipping ${pub}"
+            else
+              TASKS+=(":opuix:publish${pub}PublicationToGitHubPackagesRepository")
+            fi
+          done
+          if [ "${#TASKS[@]}" -eq 0 ]; then
+            echo "All 6 Opuix ${RELEASE_VERSION} publications already exist on GitHub Packages; skipping."
             exit 0
           fi
-          ./gradlew :opuix:publishAllPublicationsToGitHubPackagesRepository -PopuixVersion="$RELEASE_VERSION" --no-daemon --stacktrace
+          ./gradlew "${TASKS[@]}" -PopuixVersion="$RELEASE_VERSION" --no-daemon --stacktrace
 
       - uses: actions/upload-artifact@v7
         with:
