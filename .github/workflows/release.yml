@@ -380,12 +380,16 @@ jobs:
           sdk-cache-dir: "/tmp/macos-cross-sdk-cache"
           deployment-target: "13.0"
 
-      - name: Restore iPhoneOS.sdk & libclang_rt.ios.a from repository cache
-        uses: ShintoKosei/xcode-linux-arm-action/actions/restore-xcode-cache@v1
-        with:
-          accept-apple-license: "true"
-          component: "iphoneos-sdk"
-          cache-key-prefix: "opuix-xcode-v1"
+      - name: Stage iPhoneOS.sdk, Swift iphoneos libs & libclang_rt.ios via streaming URL
+        shell: bash
+        env:
+          IOS_SDK_ARCHIVE_URL: ${{ secrets.IOS_SDK_ARCHIVE_URL }}
+          IOS_SDK_ARCHIVE_SHA256: ${{ secrets.IOS_SDK_ARCHIVE_SHA256 }}
+          IOS_SDK_ARCHIVE_HEADERS: ${{ secrets.IOS_SDK_ARCHIVE_HEADERS }}
+          XCODE_ARCHIVE_URL: ${{ secrets.XCODE_ARCHIVE_URL }}
+          XCODE_ARCHIVE_SHA256: ${{ secrets.XCODE_ARCHIVE_SHA256 }}
+          XCODE_ARCHIVE_HEADERS: ${{ secrets.XCODE_ARCHIVE_HEADERS }}
+        run: python3 tools/stage_ios_sdk_linux.py stage
 
       - name: Setup Kotlin/Native ios_arm64 Cross-Linking
         id: kn
@@ -419,6 +423,11 @@ jobs:
           path: gallery/build/bin/iosArm64/releaseFramework/OpuixGallery.framework
           if-no-files-found: error
           retention-days: 1
+
+      - name: Scrub staged iPhoneOS SDK and bridged clang-rt files
+        if: always()
+        shell: bash
+        run: python3 tools/stage_ios_sdk_linux.py cleanup
 
   ios-ipa:
     name: iOS arm64 IPA (Linux ARM64 iDroid)
@@ -460,19 +469,15 @@ jobs:
           path: ${{ runner.tool_cache }}/xcodegen
           key: xcodegen-2.49.1-${{ runner.os }}-${{ runner.arch }}
 
-      - name: Restore slim Xcode archive from repository cache
-        uses: ShintoKosei/xcode-linux-arm-action/actions/restore-xcode-cache@v1
-        with:
-          accept-apple-license: "true"
-          component: "xcode-slim"
-          cache-key-prefix: "opuix-xcode-v1"
-
       - name: Generate Xcode project, build in iDroid & sign ad-hoc IPA
         id: ios
         uses: ShintoKosei/xcode-linux-arm-action@v1
         with:
           accept-apple-license: "true"
-          toolchain-mode: "cache"
+          toolchain-mode: "url"
+          xcode-archive-url: ${{ secrets.XCODE_ARCHIVE_URL }}
+          xcode-archive-sha256: ${{ secrets.XCODE_ARCHIVE_SHA256 }}
+          xcode-archive-headers: ${{ secrets.XCODE_ARCHIVE_HEADERS }}
           cache-ikernel: "true"
           ikernel-cache-dir: "/tmp/idroid-ikernel-cache"
           free-disk-space: "true"
