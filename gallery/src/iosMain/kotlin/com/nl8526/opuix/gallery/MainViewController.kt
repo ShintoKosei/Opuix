@@ -24,3 +24,13 @@ fun verifyIosRuntimeAndFonts(): String {
     check(hasSoftwareIme()) { "iOS must report hasSoftwareIme() == true" }
     return "OK|fonts=${sizes.size}|serifBytes=${sizes["opuix_serif_var"]}|zh=$zh"
 }
+
+@OptIn(kotlin.experimental.ExperimentalObjCName::class)
+@kotlin.native.ObjCName("OpuixIosBridge", exact = true)
+object OpuixIosBridge {
+    @kotlin.native.ObjCName("createMainViewController")
+    fun createMainViewController(): UIViewController = MainViewController()
+
+    @kotlin.native.ObjCName("verifyRuntimeAndFonts")
+    fun verifyRuntimeAndFonts(): String = verifyIosRuntimeAndFonts()
+}

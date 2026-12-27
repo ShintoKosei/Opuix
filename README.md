@@ -145,7 +145,7 @@ fun App() {
 | **Android (`x86_64`)** | `opuix-v0.1.5-android-x86_64.apk` | 64-bit x86 emulators, Chromebooks & tablets (`versionCode` `63`) |
 | **Android (`x86`)** | `opuix-v0.1.5-android-x86.apk` | 32-bit x86 emulators & legacy devices (`versionCode` `62`) |
 | **Android (`universal`)** | `opuix-v0.1.5-android-universal.apk` | All-in-one fallback APK across all ABIs (`versionCode` `60`) |
-| **iOS (`arm64`)** | `opuix-v0.1.5-ios-arm64-nosign.ipa` | Ad-hoc signed sideload IPA (AltStore / SideStore / Sideloadly / Feather / TrollStore); built on Linux via `macos-cross-action@v1` + `xcode-linux-arm-action@v1` & boot-verified on headless iOS `27.2.1` |
+| **iOS (`arm64`)** | `opuix-v0.1.5-ios-arm64-nosign.ipa` | Ad-hoc signed sideload IPA (AltStore / SideStore / Sideloadly / Feather / TrollStore); built zero-secret on `ubuntu-24.04` via `macos-cross-action@v1` (`enable-ios`, `package-ipa`, `verify`) & boot-verified on `ubuntu-24.04-arm` headless iOS `27.2.1` |
 | **Windows (`x64`)** | `opuix-v0.1.5-windows-x64.jar` | Slim runnable Fat JAR (`java -jar`, requires JDK 17+) |
 | **Linux (`x64`)** | `opuix-v0.1.5-linux-x64.jar` | Slim runnable Fat JAR (`java -jar`, requires JDK 17+) |
 | **macOS (`arm64`)** | `opuix-v0.1.5-macos-arm64.dmg` | Native Kotlin/Native Apple Silicon app (`< 15 MiB`, zero JVM required) |

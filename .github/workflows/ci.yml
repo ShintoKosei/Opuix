@@ -262,6 +262,133 @@ jobs:
             echo "| UDIF \`.dmg\` | $(awk "BEGIN {printf \"%.2f MiB (%d B)\", $DMG_BYTES/1048576, $DMG_BYTES}") |"
           } >> "$GITHUB_STEP_SUMMARY"
 
+  ios-linux-ipa-check:
+    name: iOS arm64 Zero-Secret IPA Check (Linux)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup JDK 21 (Zulu)
+        uses: actions/setup-java@v6
+        with:
+          distribution: "zulu"
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-cleanup: on-success
+
+      - name: Cache macOS/iOS Cross SDK & Konan
+        uses: actions/cache@v6
+        with:
+          path: |
+            /tmp/macos-cross-sdk-cache
+            ~/.konan
+          key: macos-cross-v1.2-${{ runner.os }}-${{ runner.arch }}-kn-2.5.0-cmp-1.13.0
+          restore-keys: |
+            macos-cross-v1.2-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Setup macOS & iOS Cross-Link Toolchain (Linux, Zero-Secret)
+        uses: ShintoKosei/macos-cross-action/actions/setup@v1
+        with:
+          accept-apple-sdk-license: "true"
+          sdk-cache-dir: "/tmp/macos-cross-sdk-cache"
+          enable-ios: "true"
+          ios-deployment-target: "16.0"
+
+      - name: Setup Kotlin/Native ios_arm64 Cross-Linking
+        uses: ShintoKosei/macos-cross-action/actions/setup-kotlin-native@v1
+        with:
+          kotlin-version: "2.5.0"
+          compose-version: "1.13.0"
+          targets: "ios_arm64"
+
+      - name: Cross-Link OpuixGallery.framework (iosArm64 Release)
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$KMP_MACOS_GRADLE_ARGS"
+          read -ra GRADLE_ARGS <<< "$KMP_MACOS_GRADLE_ARGS"
+          ./gradlew "${GRADLE_ARGS[@]}" --no-daemon \
+            :gallery:linkReleaseFrameworkIosArm64 \
+            --stacktrace
+          FW_HDR="gallery/build/bin/iosArm64/releaseFramework/OpuixGallery.framework/Headers/OpuixGallery.h"
+          grep -q "OpuixIosBridge" "$FW_HDR"
+
+      - name: Compile Objective-C iOS Host Binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p gallery/build/ios-host gallery/build/ios-linux-ipa
+          ios-arm64-clang -fobjc-arc -O2 \
+            -Fgallery/build/bin/iosArm64/releaseFramework \
+            -Wl,-rpath,@executable_path/Frameworks \
+            -framework UIKit -framework Foundation -framework Metal -framework QuartzCore \
+            -framework OpuixGallery \
+            iosApp/main.m -o gallery/build/ios-host/OpuixGallery
+
+      - name: Package & Ad-Hoc Sign iOS arm64 .ipa
+        uses: ShintoKosei/macos-cross-action/actions/package-ipa@v1
+        with:
+          app-name: "OpuixGallery"
+          display-name: "Opuix Gallery"
+          bundle-id: "com.nl8526.opuix.gallery"
+          version: "6"
+          short-version: "0.1.5"
+          min-ios-version: "16.0"
+          arm64-binary: "gallery/build/ios-host/OpuixGallery"
+          icon-path: "iosApp/Resources/AppIcon.png"
+          privacy-manifest-path: "iosApp/PrivacyInfo.xcprivacy"
+          resources-dir: "opuix/src/desktopMain/resources"
+          frameworks-dir: "gallery/build/bin/iosArm64/releaseFramework/OpuixGallery.framework"
+          strip-symbols: "true"
+          codesign-identity: "adhoc"
+          ipa-out: "gallery/build/ios-linux-ipa/OpuixGallery.ipa"
+          check-linkage: "true"
+
+      - name: Independently Verify Packaged iOS .ipa
+        uses: ShintoKosei/macos-cross-action/actions/verify@v1
+        with:
+          path: "gallery/build/ios-linux-ipa/OpuixGallery.ipa"
+          arches: "arm64"
+          require-signed: "true"
+          check-linkage: "true"
+          check-nested: "true"
+
+      - name: Verify IPA Bundle Entries & Write Summary
+        shell: bash
+        run: |
+          set -euo pipefail
+          IPA="gallery/build/ios-linux-ipa/OpuixGallery.ipa"
+          python3 - "$IPA" <<'PY'
+          import sys, zipfile
+          ipa = sys.argv[1]
+          required = [
+              "Payload/OpuixGallery.app/font/opuix_serif_var.ttf",
+              "Payload/OpuixGallery.app/Frameworks/OpuixGallery.framework/OpuixGallery",
+              "Payload/OpuixGallery.app/PrivacyInfo.xcprivacy",
+              "Payload/OpuixGallery.app/AppIcon.png",
+          ]
+          with zipfile.ZipFile(ipa, "r") as zf:
+              names = set(zf.namelist())
+          missing = [r for r in required if r not in names]
+          if missing:
+              raise SystemExit(f"IPA missing required entries: {missing}")
+          print(f"Verified required IPA entries in {ipa} ({len(names)} total files)")
+          PY
+          IPA_BYTES=$(stat -c%s "$IPA")
+          {
+            echo "### iOS arm64 Zero-Secret IPA Summary"
+            echo ""
+            echo "| Artifact | Size |"
+            echo "| :--- | ---: |"
+            echo "| \`OpuixGallery.ipa\` (arm64, ad-hoc) | $(awk "BEGIN {printf \"%.2f MiB (%d B)\", $IPA_BYTES/1048576, $IPA_BYTES}") |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
   web-and-docs:
     name: WebAssembly Demo & VitePress v2 Docs
     runs-on: ubuntu-24.04

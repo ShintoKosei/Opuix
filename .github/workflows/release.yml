@@ -338,8 +338,8 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-  ios-framework:
-    name: iOS arm64 Framework (Linux x86_64 Cross-Link)
+  ios-ipa:
+    name: iOS arm64 IPA (Zero-Secret Linux Cross-Build)
     needs: [meta]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -363,36 +363,25 @@ jobs:
         with:
           cache-cleanup: on-success
 
-      - name: Cache macOS Cross SDK & Konan
+      - name: Cache macOS/iOS Cross SDK & Konan
         uses: actions/cache@v6
         with:
           path: |
             /tmp/macos-cross-sdk-cache
             ~/.konan
-          key: macos-cross-v1-${{ runner.os }}-${{ runner.arch }}-kn-2.5.0-cmp-1.13.0
+          key: macos-cross-v1.2-${{ runner.os }}-${{ runner.arch }}-kn-2.5.0-cmp-1.13.0
           restore-keys: |
-            macos-cross-v1-${{ runner.os }}-${{ runner.arch }}-
+            macos-cross-v1.2-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: Setup macOS Cross-Link Toolchain & SDK (Linux)
+      - name: Setup macOS & iOS Cross-Link Toolchain (Linux, Zero-Secret)
         uses: ShintoKosei/macos-cross-action/actions/setup@v1
         with:
           accept-apple-sdk-license: "true"
           sdk-cache-dir: "/tmp/macos-cross-sdk-cache"
-          deployment-target: "13.0"
-
-      - name: Stage iPhoneOS.sdk, Swift iphoneos libs & libclang_rt.ios via streaming URL
-        shell: bash
-        env:
-          IOS_SDK_ARCHIVE_URL: ${{ secrets.IOS_SDK_ARCHIVE_URL }}
-          IOS_SDK_ARCHIVE_SHA256: ${{ secrets.IOS_SDK_ARCHIVE_SHA256 }}
-          IOS_SDK_ARCHIVE_HEADERS: ${{ secrets.IOS_SDK_ARCHIVE_HEADERS }}
-          XCODE_ARCHIVE_URL: ${{ secrets.XCODE_ARCHIVE_URL }}
-          XCODE_ARCHIVE_SHA256: ${{ secrets.XCODE_ARCHIVE_SHA256 }}
-          XCODE_ARCHIVE_HEADERS: ${{ secrets.XCODE_ARCHIVE_HEADERS }}
-        run: python3 tools/stage_ios_sdk_linux.py stage
+          enable-ios: "true"
+          ios-deployment-target: "16.0"
 
       - name: Setup Kotlin/Native ios_arm64 Cross-Linking
-        id: kn
         uses: ShintoKosei/macos-cross-action/actions/setup-kotlin-native@v1
         with:
           kotlin-version: "2.5.0"
@@ -403,7 +392,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -n "${IPHONEOS_SDKROOT:-}"
           test -n "$KMP_MACOS_GRADLE_ARGS"
           read -ra GRADLE_ARGS <<< "$KMP_MACOS_GRADLE_ARGS"
           ./gradlew "${GRADLE_ARGS[@]}" --no-daemon \
@@ -415,99 +403,51 @@ jobs:
           test -s "$FW_BIN"
           file "$FW_BIN"
           file "$FW_BIN" | grep -q "Mach-O 64-bit dynamically linked shared library arm64"
-          grep -q "MainViewControllerKt" "$FW_HDR"
+          grep -q "OpuixIosBridge" "$FW_HDR"
 
-      - uses: actions/upload-artifact@v7
-        with:
-          name: opuix-ios-framework
-          path: gallery/build/bin/iosArm64/releaseFramework/OpuixGallery.framework
-          if-no-files-found: error
-          retention-days: 1
-
-      - name: Scrub staged iPhoneOS SDK and bridged clang-rt files
-        if: always()
-        shell: bash
-        run: python3 tools/stage_ios_sdk_linux.py cleanup
-
-  ios-ipa:
-    name: iOS arm64 IPA (Linux ARM64 iDroid)
-    needs: [meta, ios-framework]
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 90
-    env:
-      RELEASE_TAG: ${{ needs.meta.outputs.tag }}
-      RELEASE_VERSION: ${{ needs.meta.outputs.version }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-
-      - name: Download pre-linked OpuixGallery.framework
-        uses: actions/download-artifact@v8
-        with:
-          name: opuix-ios-framework
-          path: gallery/build/bin/iosArm64/releaseFramework/OpuixGallery.framework
-
-      - name: Restore framework executable permission
+      - name: Compile Objective-C iOS Host Binary
         shell: bash
         run: |
-          chmod +x gallery/build/bin/iosArm64/releaseFramework/OpuixGallery.framework/OpuixGallery
-          test -s gallery/build/bin/iosArm64/releaseFramework/OpuixGallery.framework/OpuixGallery
+          set -euo pipefail
+          mkdir -p gallery/build/ios-host dist
+          ios-arm64-clang -fobjc-arc -O2 \
+            -Fgallery/build/bin/iosArm64/releaseFramework \
+            -Wl,-rpath,@executable_path/Frameworks \
+            -framework UIKit -framework Foundation -framework Metal -framework QuartzCore \
+            -framework OpuixGallery \
+            iosApp/main.m -o gallery/build/ios-host/OpuixGallery
+          file gallery/build/ios-host/OpuixGallery
 
-      - name: Cache iDroid ikernel/fwprep binaries
-        uses: actions/cache@v6
+      - name: Package & Ad-Hoc Sign iOS arm64 .ipa
+        id: package_ios
+        uses: ShintoKosei/macos-cross-action/actions/package-ipa@v1
         with:
-          path: /tmp/idroid-ikernel-cache
-          key: idroid-ikernel-${{ runner.os }}-${{ runner.arch }}-v1
-          restore-keys: |
-            idroid-ikernel-${{ runner.os }}-${{ runner.arch }}-
+          app-name: "OpuixGallery"
+          display-name: "Opuix Gallery"
+          bundle-id: "com.nl8526.opuix.gallery"
+          version: "6"
+          short-version: ${{ env.RELEASE_VERSION }}
+          min-ios-version: "16.0"
+          arm64-binary: "gallery/build/ios-host/OpuixGallery"
+          icon-path: "iosApp/Resources/AppIcon.png"
+          privacy-manifest-path: "iosApp/PrivacyInfo.xcprivacy"
+          resources-dir: "opuix/src/desktopMain/resources"
+          frameworks-dir: "gallery/build/bin/iosArm64/releaseFramework/OpuixGallery.framework"
+          strip-symbols: "true"
+          codesign-identity: "adhoc"
+          ipa-out: "dist/opuix-${{ env.RELEASE_TAG }}-ios-arm64-nosign.ipa"
+          check-linkage: "true"
 
-      - name: Cache XcodeGen binary
-        uses: actions/cache@v6
+      - name: Independently Verify Packaged iOS .ipa
+        uses: ShintoKosei/macos-cross-action/actions/verify@v1
         with:
-          path: ${{ runner.tool_cache }}/xcodegen
-          key: xcodegen-2.49.1-${{ runner.os }}-${{ runner.arch }}
+          path: "dist/opuix-${{ env.RELEASE_TAG }}-ios-arm64-nosign.ipa"
+          arches: "arm64"
+          require-signed: "true"
+          check-linkage: "true"
+          check-nested: "true"
 
-      - name: Generate Xcode project, build in iDroid & sign ad-hoc IPA
-        id: ios
-        uses: ShintoKosei/xcode-linux-arm-action@v1
-        with:
-          accept-apple-license: "true"
-          toolchain-mode: "url"
-          xcode-archive-url: ${{ secrets.XCODE_ARCHIVE_URL }}
-          xcode-archive-sha256: ${{ secrets.XCODE_ARCHIVE_SHA256 }}
-          xcode-archive-headers: ${{ secrets.XCODE_ARCHIVE_HEADERS }}
-          cache-ikernel: "true"
-          ikernel-cache-dir: "/tmp/idroid-ikernel-cache"
-          free-disk-space: "true"
-          prepare-xcodegen: "true"
-          xcodegen-version: "2.49.1"
-          swiftpm-project-dir: "iosApp"
-          timeout-minutes: "60"
-          command: |
-            cd /work/workspace/iosApp && xcodebuild \
-              -project OpuixGallery.xcodeproj \
-              -scheme OpuixGallery \
-              -configuration Release \
-              -sdk iphoneos \
-              -destination "generic/platform=iOS" \
-              -derivedDataPath /work/workspace/build/ios-derived \
-              ARCHS=arm64 \
-              ONLY_ACTIVE_ARCH=YES \
-              MARKETING_VERSION="${{ env.RELEASE_VERSION }}" \
-              CURRENT_PROJECT_VERSION="6" \
-              CODE_SIGNING_ALLOWED=NO \
-              CODE_SIGNING_REQUIRED=NO \
-              CODE_SIGN_IDENTITY="" \
-              build
-          app-path: "build/ios-derived/Build/Products/Release-iphoneos/OpuixGallery.app"
-          ipa-output-path: "dist/opuix-${{ env.RELEASE_TAG }}-ios-arm64-nosign.ipa"
-          package-format: "ipa"
-          signer: "rcodesign"
-          audit-ipa: "true"
-
-      - name: Verify packaged IPA contents
+      - name: Verify IPA Bundle Entries & Write Summary
         shell: bash
         run: |
           set -euo pipefail
@@ -529,6 +469,14 @@ jobs:
               raise SystemExit(f"IPA missing required entries: {missing}")
           print(f"Verified required IPA entries in {ipa} ({len(names)} total files)")
           PY
+          IPA_BYTES=$(stat -c%s "$IPA")
+          {
+            echo "### iOS arm64 Release IPA Summary"
+            echo ""
+            echo "| Artifact | Size |"
+            echo "| :--- | ---: |"
+            echo "| \`opuix-${RELEASE_TAG}-ios-arm64-nosign.ipa\` | $(awk "BEGIN {printf \"%.2f MiB (%d B)\", $IPA_BYTES/1048576, $IPA_BYTES}") |"
+          } >> "$GITHUB_STEP_SUMMARY"
           ls -lh dist
 
       - uses: actions/upload-artifact@v7
