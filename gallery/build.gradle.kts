@@ -17,7 +17,7 @@ plugins {
     alias(libs.plugins.composeCompiler)
 }
 
-val desktopPackageVersion: String = providers.gradleProperty("desktopPackageVersion").orElse("1.1.4").get()
+val desktopPackageVersion: String = providers.gradleProperty("desktopPackageVersion").orElse("1.1.5").get()
 
 kotlin {
     android {
@@ -41,6 +41,15 @@ kotlin {
             executable {
                 entryPoint = "com.nl8526.opuix.gallery.main"
                 baseName = "OpuixGallery"
+            }
+        }
+    }
+
+    iosArm64 {
+        binaries {
+            framework {
+                baseName = "OpuixGallery"
+                isStatic = false
             }
         }
     }

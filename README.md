@@ -6,7 +6,7 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-An architecturally restrained, zero-Material3 component library authored directly atop `androidx.compose.foundation` for **Android**, **Desktop JVM** (Windows, Linux, macOS), **macOS Native** (`macosArm64`), and **WebAssembly** (`wasmJs`). Built around four-tier warm neutral surfaces, calibrated dual-axis variable typography, a pure-Kotlin OKLCH Monet color engine, and critically damped 120Hz spring physics.
+An architecturally restrained, zero-Material3 component library authored directly atop `androidx.compose.foundation` for **Android**, **iOS** (`iosArm64`), **Desktop JVM** (Windows, Linux, macOS), **macOS Native** (`macosArm64`), and **WebAssembly** (`wasmJs`). Built around four-tier warm neutral surfaces, calibrated dual-axis variable typography, a pure-Kotlin OKLCH Monet color engine, and critically damped 120Hz spring physics.
 
 [![CI](https://github.com/ShintoKosei/Opuix/actions/workflows/ci.yml/badge.svg)](https://github.com/ShintoKosei/Opuix/actions/workflows/ci.yml)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
@@ -21,6 +21,7 @@ An architecturally restrained, zero-Material3 component library authored directl
 ## Supported Platforms
 
 ![Android](https://img.shields.io/badge/Android-API%2026%2B%20APK-3DDC84?logo=android&logoColor=white)
+![iOS](https://img.shields.io/badge/iOS-16%2B%20arm64%20IPA-000000?logo=apple&logoColor=white)
 ![Windows](https://img.shields.io/badge/Windows-Slim%20Fat%20JAR-0078D4?logo=windows&logoColor=white)
 ![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon%20Native%20(.dmg)-000000?logo=apple&logoColor=white)
 ![Linux](https://img.shields.io/badge/Linux-Slim%20Fat%20JAR-FCC624?logo=linux&logoColor=black)
@@ -85,7 +86,7 @@ includeBuild("../Opuix") {
 
 // build.gradle.kts
 dependencies {
-    implementation("com.nl8526.opuix:opuix:0.1.4")
+    implementation("com.nl8526.opuix:opuix:0.1.5")
 }
 ```
 
@@ -135,29 +136,30 @@ fun App() {
 
 ## Running the Showcase Gallery (`:gallery` & `:androidApp`)
 
-### Prebuilt Release Artifacts (`v0.1.4`)
+### Prebuilt Release Artifacts (`v0.1.5`)
 
 | Platform / Target | Release Asset | Notes |
 | :--- | :--- | :--- |
-| **Android (`arm64-v8a`)** | `opuix-v0.1.4-android-arm64-v8a.apk` | Recommended for modern 64-bit ARM phones/tablets (`versionCode` `54`) |
-| **Android (`armeabi-v7a`)** | `opuix-v0.1.4-android-armeabi-v7a.apk` | 32-bit ARM Android devices (`versionCode` `51`) |
-| **Android (`x86_64`)** | `opuix-v0.1.4-android-x86_64.apk` | 64-bit x86 emulators, Chromebooks & tablets (`versionCode` `53`) |
-| **Android (`x86`)** | `opuix-v0.1.4-android-x86.apk` | 32-bit x86 emulators & legacy devices (`versionCode` `52`) |
-| **Android (`universal`)** | `opuix-v0.1.4-android-universal.apk` | All-in-one fallback APK across all ABIs (`versionCode` `50`) |
-| **Windows (`x64`)** | `opuix-v0.1.4-windows-x64.jar` | Slim runnable Fat JAR (`java -jar`, requires JDK 17+) |
-| **Linux (`x64`)** | `opuix-v0.1.4-linux-x64.jar` | Slim runnable Fat JAR (`java -jar`, requires JDK 17+) |
-| **macOS (`arm64`)** | `opuix-v0.1.4-macos-arm64.dmg` | Native Kotlin/Native Apple Silicon app (`< 15 MiB`, zero JVM required) |
-| **Web (`wasmJs`)** | `opuix-v0.1.4-web-demo.zip` | Static WebAssembly browser demo bundle (also live at `/demo/`) |
-| **Library (Maven)** | `opuix-v0.1.4-maven-repo.zip` | Offline Maven repository (`android`, `desktop`, `macosArm64`, `wasmJs`) |
+| **Android (`arm64-v8a`)** | `opuix-v0.1.5-android-arm64-v8a.apk` | Recommended for modern 64-bit ARM phones/tablets (`versionCode` `64`) |
+| **Android (`armeabi-v7a`)** | `opuix-v0.1.5-android-armeabi-v7a.apk` | 32-bit ARM Android devices (`versionCode` `61`) |
+| **Android (`x86_64`)** | `opuix-v0.1.5-android-x86_64.apk` | 64-bit x86 emulators, Chromebooks & tablets (`versionCode` `63`) |
+| **Android (`x86`)** | `opuix-v0.1.5-android-x86.apk` | 32-bit x86 emulators & legacy devices (`versionCode` `62`) |
+| **Android (`universal`)** | `opuix-v0.1.5-android-universal.apk` | All-in-one fallback APK across all ABIs (`versionCode` `60`) |
+| **iOS (`arm64`)** | `opuix-v0.1.5-ios-arm64-nosign.ipa` | Ad-hoc signed sideload IPA (AltStore / SideStore / Sideloadly / Feather / TrollStore); built on Linux via `macos-cross-action@v1` + `xcode-linux-arm-action@v1` & boot-verified on headless iOS `27.2.1` |
+| **Windows (`x64`)** | `opuix-v0.1.5-windows-x64.jar` | Slim runnable Fat JAR (`java -jar`, requires JDK 17+) |
+| **Linux (`x64`)** | `opuix-v0.1.5-linux-x64.jar` | Slim runnable Fat JAR (`java -jar`, requires JDK 17+) |
+| **macOS (`arm64`)** | `opuix-v0.1.5-macos-arm64.dmg` | Native Kotlin/Native Apple Silicon app (`< 15 MiB`, zero JVM required) |
+| **Web (`wasmJs`)** | `opuix-v0.1.5-web-demo.zip` | Static WebAssembly browser demo bundle (also live at `/demo/`) |
+| **Library (Maven)** | `opuix-v0.1.5-maven-repo.zip` | Offline Maven repository (`android`, `iosArm64`, `desktop`, `macosArm64`, `wasmJs`) |
 
 ```bash
 # Windows x64 slim runnable Fat JAR (requires JDK 17+)
-java -jar opuix-v0.1.4-windows-x64.jar
+java -jar opuix-v0.1.5-windows-x64.jar
 
 # Linux x64 slim runnable Fat JAR (requires JDK 17+)
-java -jar opuix-v0.1.4-linux-x64.jar
+java -jar opuix-v0.1.5-linux-x64.jar
 
-# macOS Apple Silicon (arm64): mount opuix-v0.1.4-macos-arm64.dmg (native Kotlin/Native binary, no JDK required)
+# macOS Apple Silicon (arm64): mount opuix-v0.1.5-macos-arm64.dmg (native Kotlin/Native binary, no JDK required)
 ```
 
 ### Building from Source

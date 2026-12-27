@@ -4,6 +4,20 @@ All notable changes to **Opuix** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.1.5] - 2026-12-27
+
+### Added / 新增
+
+- **iOS (`iosArm64`) Support & Sideload IPA / 正式支持 iOS（`iosArm64`）与免签侧载包**：Added `iosArm64()` to `:opuix` (`com.nl8526.opuix:opuix-iosarm64:0.1.5`) and `OpuixGallery.framework` + `iosApp/` (`XcodeGen 2.49.1`, `CADisableMinimumFrameDurationOnPhone`, opaque `1024x1024` `AppIcon.png`, `PrivacyInfo.xcprivacy`) to `:gallery`. Includes `CoreMotion` 60 Hz tilt fallback, `NSBundle` dual-axis variable font loading (including merged Noto Serif SC serif titles), `hasSoftwareIme() = true`, and ad-hoc signed `opuix-v0.1.5-ios-arm64-nosign.ipa` for AltStore, SideStore, Sideloadly, Feather, and TrollStore.
+  - 为 `:opuix` 与 `:gallery` 正式接入 `iosArm64()` 平台支持，新增 `iosApp/` 工程与全部 6 项 `opuix` / 2 项 `gallery` `iosMain` 平台实现（含 `CoreMotion` 60 Hz 陀螺仪低通滤波与无头安全回退、`NSBundle` 5 款双轴可变字体加载、`hasSoftwareIme() = true`），并发布免签侧载包 `opuix-v0.1.5-ios-arm64-nosign.ipa`。
+- **Zero-Mac Linux -> iDroid IPA Pipeline & Headless iOS 27.2.1 Boot Gate / 零 Mac 队列 Linux 交叉构建与无头启动验收流水线**：Added one-time `seed-xcode-cache.yml` (`macos-15`) plus `ios-framework` (`ubuntu-24.04` via `ShintoKosei/macos-cross-action@v1` + `restore-xcode-cache@v1`), `ios-ipa` (`ubuntu-24.04-arm` via `ShintoKosei/xcode-linux-arm-action@v1`), and `ios-boot-verify` (`actions/boot-and-test@v1` verifying zero crashes and 2× `1170x2532` PNG captures before publishing Release assets).
+  - 新增一次性私仓 Xcode 缓存播种工作流及全链路纯 Linux 构建/打包/验收作业（`ios-framework` / `ios-ipa` / `ios-boot-verify`），在发布前自动验证无崩溃启动并生成 `1170x2532` 截图与字体自检日志。
+
+### Changed / 变更
+
+- **Android Split Version Codes / Android 分包版本号递增**：Bumped `:androidApp` base `versionCode` to `6` (`60`–`64` across `universal`, `armeabi-v7a`, `x86`, `x86_64`, and `arm64-v8a`) and raised release assets to 12 files (`opuix-v0.1.5-ios-arm64-nosign.ipa` included in `SHA256SUMS.txt` and SLSA provenance attestations).
+  - `:androidApp` 基础 `versionCode` 升至 `6`（五包 ABI 拆分 `60`–`64`），Release 资产扩展为 12 件并完整纳入 `SHA256SUMS.txt` 与 SLSA 构建来源证明。
+
 ## [v0.1.4] - 2026-12-27
 
 ### Fixed & Improved / 修复与优化

@@ -111,8 +111,8 @@ jobs:
         with:
           cache-cleanup: on-success
 
-      - name: Run Desktop tests, compile macOS arm64 KMP & assemble Android Debug APK
-        run: ./gradlew :opuix:desktopTest :gallery:compileKotlinDesktop :opuix:compileKotlinMacosArm64 :gallery:compileKotlinMacosArm64 :androidApp:assembleDebug --no-daemon --stacktrace
+      - name: Run Desktop tests, compile macOS & iOS arm64 KMP & assemble Android Debug APK
+        run: ./gradlew :opuix:desktopTest :gallery:compileKotlinDesktop :opuix:compileKotlinMacosArm64 :gallery:compileKotlinMacosArm64 :opuix:compileKotlinIosArm64 :gallery:compileKotlinIosArm64 :androidApp:assembleDebug --no-daemon --stacktrace
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v7
@@ -219,8 +219,8 @@ jobs:
         with:
           app-name: "OpuixGallery"
           bundle-id: "com.nl8526.opuix.gallery"
-          version: "1.1.4"
-          short-version: "0.1.4"
+          version: "1.1.5"
+          short-version: "0.1.5"
           min-macos-version: "13.0"
           arm64-binary: "gallery/build/bin/macosArm64/releaseExecutable/OpuixGallery.kexe"
           icon-path: "gallery/icons/OpuixGallery.icns"

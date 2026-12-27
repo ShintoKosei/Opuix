@@ -4,7 +4,7 @@ layout: home
 hero:
   name: Opuix
   text: Tactile Warm-Paper UI for Compose Multiplatform
-  tagline: An architectural design system built directly on Compose Foundation — zero Material3 dependencies, calibrated dual-axis variable typography, OKLCH Monet dynamic palettes, and critically damped 120Hz spring physics across Android, Desktop, and WebAssembly.
+  tagline: An architectural design system built directly on Compose Foundation — zero Material3 dependencies, calibrated dual-axis variable typography, OKLCH Monet dynamic palettes, and critically damped 120Hz spring physics across Android, iOS, Desktop, and WebAssembly.
   image:
     src: /logo.svg
     alt: Opuix Logo

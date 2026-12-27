@@ -6,8 +6,8 @@ plugins {
     alias(libs.plugins.composeCompiler)
 }
 
-val opuixVersion: String = providers.gradleProperty("opuixVersion").orElse("0.1.4").get()
-val baseVersionCode = 5
+val opuixVersion: String = providers.gradleProperty("opuixVersion").orElse("0.1.5").get()
+val baseVersionCode = 6
 
 dependencies {
     implementation(project(":gallery"))

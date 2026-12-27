@@ -338,6 +338,297 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  ios-framework:
+    name: iOS arm64 Framework (Linux x86_64 Cross-Link)
+    needs: [meta]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      RELEASE_TAG: ${{ needs.meta.outputs.tag }}
+      RELEASE_VERSION: ${{ needs.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup JDK 21 (Zulu)
+        uses: actions/setup-java@v6
+        with:
+          distribution: "zulu"
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-cleanup: on-success
+
+      - name: Cache macOS Cross SDK & Konan
+        uses: actions/cache@v6
+        with:
+          path: |
+            /tmp/macos-cross-sdk-cache
+            ~/.konan
+          key: macos-cross-v1-${{ runner.os }}-${{ runner.arch }}-kn-2.5.0-cmp-1.13.0
+          restore-keys: |
+            macos-cross-v1-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Setup macOS Cross-Link Toolchain & SDK (Linux)
+        uses: ShintoKosei/macos-cross-action/actions/setup@v1
+        with:
+          accept-apple-sdk-license: "true"
+          sdk-cache-dir: "/tmp/macos-cross-sdk-cache"
+          deployment-target: "13.0"
+
+      - name: Restore iPhoneOS.sdk & libclang_rt.ios.a from repository cache
+        uses: ShintoKosei/xcode-linux-arm-action/actions/restore-xcode-cache@v1
+        with:
+          accept-apple-license: "true"
+          component: "iphoneos-sdk"
+          cache-key-prefix: "opuix-xcode-v1"
+
+      - name: Setup Kotlin/Native ios_arm64 Cross-Linking
+        id: kn
+        uses: ShintoKosei/macos-cross-action/actions/setup-kotlin-native@v1
+        with:
+          kotlin-version: "2.5.0"
+          compose-version: "1.13.0"
+          targets: "ios_arm64"
+
+      - name: Cross-Link OpuixGallery.framework (iosArm64 Release)
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${IPHONEOS_SDKROOT:-}"
+          test -n "$KMP_MACOS_GRADLE_ARGS"
+          read -ra GRADLE_ARGS <<< "$KMP_MACOS_GRADLE_ARGS"
+          ./gradlew "${GRADLE_ARGS[@]}" --no-daemon \
+            :gallery:linkReleaseFrameworkIosArm64 \
+            -PopuixVersion="$RELEASE_VERSION" \
+            --stacktrace
+          FW_BIN="gallery/build/bin/iosArm64/releaseFramework/OpuixGallery.framework/OpuixGallery"
+          FW_HDR="gallery/build/bin/iosArm64/releaseFramework/OpuixGallery.framework/Headers/OpuixGallery.h"
+          test -s "$FW_BIN"
+          file "$FW_BIN"
+          file "$FW_BIN" | grep -q "Mach-O 64-bit dynamically linked shared library arm64"
+          grep -q "MainViewControllerKt" "$FW_HDR"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: opuix-ios-framework
+          path: gallery/build/bin/iosArm64/releaseFramework/OpuixGallery.framework
+          if-no-files-found: error
+          retention-days: 1
+
+  ios-ipa:
+    name: iOS arm64 IPA (Linux ARM64 iDroid)
+    needs: [meta, ios-framework]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    env:
+      RELEASE_TAG: ${{ needs.meta.outputs.tag }}
+      RELEASE_VERSION: ${{ needs.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Download pre-linked OpuixGallery.framework
+        uses: actions/download-artifact@v8
+        with:
+          name: opuix-ios-framework
+          path: gallery/build/bin/iosArm64/releaseFramework/OpuixGallery.framework
+
+      - name: Restore framework executable permission
+        shell: bash
+        run: |
+          chmod +x gallery/build/bin/iosArm64/releaseFramework/OpuixGallery.framework/OpuixGallery
+          test -s gallery/build/bin/iosArm64/releaseFramework/OpuixGallery.framework/OpuixGallery
+
+      - name: Cache iDroid ikernel/fwprep binaries
+        uses: actions/cache@v6
+        with:
+          path: /tmp/idroid-ikernel-cache
+          key: idroid-ikernel-${{ runner.os }}-${{ runner.arch }}-v1
+          restore-keys: |
+            idroid-ikernel-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Cache XcodeGen binary
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.tool_cache }}/xcodegen
+          key: xcodegen-2.49.1-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Restore slim Xcode archive from repository cache
+        uses: ShintoKosei/xcode-linux-arm-action/actions/restore-xcode-cache@v1
+        with:
+          accept-apple-license: "true"
+          component: "xcode-slim"
+          cache-key-prefix: "opuix-xcode-v1"
+
+      - name: Generate Xcode project, build in iDroid & sign ad-hoc IPA
+        id: ios
+        uses: ShintoKosei/xcode-linux-arm-action@v1
+        with:
+          accept-apple-license: "true"
+          toolchain-mode: "cache"
+          cache-ikernel: "true"
+          ikernel-cache-dir: "/tmp/idroid-ikernel-cache"
+          free-disk-space: "true"
+          prepare-xcodegen: "true"
+          xcodegen-version: "2.49.1"
+          swiftpm-project-dir: "iosApp"
+          timeout-minutes: "60"
+          command: |
+            cd /work/workspace/iosApp && xcodebuild \
+              -project OpuixGallery.xcodeproj \
+              -scheme OpuixGallery \
+              -configuration Release \
+              -sdk iphoneos \
+              -destination "generic/platform=iOS" \
+              -derivedDataPath /work/workspace/build/ios-derived \
+              ARCHS=arm64 \
+              ONLY_ACTIVE_ARCH=YES \
+              MARKETING_VERSION="${{ env.RELEASE_VERSION }}" \
+              CURRENT_PROJECT_VERSION="6" \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
+              build
+          app-path: "build/ios-derived/Build/Products/Release-iphoneos/OpuixGallery.app"
+          ipa-output-path: "dist/opuix-${{ env.RELEASE_TAG }}-ios-arm64-nosign.ipa"
+          package-format: "ipa"
+          signer: "rcodesign"
+          audit-ipa: "true"
+
+      - name: Verify packaged IPA contents
+        shell: bash
+        run: |
+          set -euo pipefail
+          IPA="dist/opuix-${RELEASE_TAG}-ios-arm64-nosign.ipa"
+          test -s "$IPA"
+          python3 - "$IPA" <<'PY'
+          import sys, zipfile
+          ipa = sys.argv[1]
+          required = [
+              "Payload/OpuixGallery.app/font/opuix_serif_var.ttf",
+              "Payload/OpuixGallery.app/Frameworks/OpuixGallery.framework/OpuixGallery",
+              "Payload/OpuixGallery.app/PrivacyInfo.xcprivacy",
+              "Payload/OpuixGallery.app/AppIcon.png",
+          ]
+          with zipfile.ZipFile(ipa, "r") as zf:
+              names = set(zf.namelist())
+          missing = [r for r in required if r not in names]
+          if missing:
+              raise SystemExit(f"IPA missing required entries: {missing}")
+          print(f"Verified required IPA entries in {ipa} ({len(names)} total files)")
+          PY
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: opuix-ios
+          path: dist/opuix-${{ env.RELEASE_TAG }}-ios-arm64-nosign.ipa
+          if-no-files-found: error
+
+  ios-boot-verify:
+    name: iOS 27.2.1 Headless Boot & Screenshot Verification
+    needs: [meta, ios-ipa]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    env:
+      RELEASE_TAG: ${{ needs.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Download built iOS IPA
+        uses: actions/download-artifact@v8
+        with:
+          name: opuix-ios
+          path: dist
+
+      - name: Restore iDroid ikernel/fwprep cache
+        uses: actions/cache@v6
+        with:
+          path: /tmp/idroid-ikernel-cache
+          key: idroid-ikernel-${{ runner.os }}-${{ runner.arch }}-v1
+          restore-keys: |
+            idroid-ikernel-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Boot iOS 27.2.1 headlessly and capture screenshots
+        id: boot
+        uses: ShintoKosei/xcode-linux-arm-action/actions/boot-and-test@v1
+        with:
+          accept-apple-license: "true"
+          system: "ios"
+          device-model: "iPhone14,7"
+          ikernel-cache-dir: "/tmp/idroid-ikernel-cache"
+          app-path: "dist/opuix-${{ env.RELEASE_TAG }}-ios-arm64-nosign.ipa"
+          output-dir: "idroid-ios-verify"
+          ui-script: |
+            wait 6
+            shot 01-opuix-ios-launch.png
+            tap 195 422
+            wait 2
+            shot 02-opuix-ios-after-tap.png
+
+      - name: Upload iOS boot verification screenshots and os_log (Actions artifact only)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: opuix-ios-boot-verification
+          path: idroid-ios-verify
+          if-no-files-found: warn
+
+      - name: Assert zero crash, 1170x2532 screenshots, and log summary
+        shell: bash
+        env:
+          CRASH_DETECTED: ${{ steps.boot.outputs.crash-detected }}
+        run: |
+          set -euo pipefail
+          test "$CRASH_DETECTED" = "false"
+          python3 - <<'PY'
+          import os, pathlib, struct
+
+          out_dir = pathlib.Path("idroid-ios-verify")
+          rows = []
+          for name in ("01-opuix-ios-launch.png", "02-opuix-ios-after-tap.png"):
+              p = out_dir / name
+              if not p.is_file():
+                  raise SystemExit(f"Missing screenshot: {p}")
+              data = p.read_bytes()
+              if len(data) <= 10240:
+                  raise SystemExit(f"Screenshot too small ({len(data)} B): {p}")
+              if data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
+                  raise SystemExit(f"Invalid PNG header: {p}")
+              w, h = struct.unpack(">II", data[16:24])
+              if (w, h) != (1170, 2532):
+                  raise SystemExit(f"Unexpected dimensions {w}x{h} for {p}; expected 1170x2532")
+              rows.append((name, w, h, len(data)))
+
+          os_log = out_dir / "os_log.txt"
+          verify_lines = []
+          if os_log.is_file():
+              for line in os_log.read_text(encoding="utf-8", errors="replace").splitlines():
+                  if "OPUIX_IOS_VERIFY" in line or "OPUIX_IOS_TAP" in line:
+                      verify_lines.append(line.strip())
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY", "")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as fh:
+                  fh.write("### iOS 27.2.1 Headless Boot Verification\n\n")
+                  fh.write(f"- **crash-detected:** `{os.environ.get('CRASH_DETECTED')}`\n")
+                  for name, w, h, sz in rows:
+                      fh.write(f"- `{name}`: `{w}x{h}` ({sz:,} B)\n")
+                  if verify_lines:
+                      fh.write("\n```text\n" + "\n".join(verify_lines) + "\n```\n")
+          print("OK:", rows, verify_lines)
+          PY
+
   web:
     name: WebAssembly Demo (.zip)
     needs: [meta]
@@ -428,7 +719,7 @@ jobs:
 
   publish:
     name: Checksums, SLSA Attest & Publish GitHub Release
-    needs: [meta, android, desktop, web, library]
+    needs: [meta, android, desktop, ios-ipa, ios-boot-verify, web, library]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
@@ -443,11 +734,62 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      - name: Download all release artifacts
+      - name: Download Android release artifacts
         uses: actions/download-artifact@v8
         with:
+          name: opuix-android
           path: release-assets
-          merge-multiple: true
+
+      - name: Download Windows x64 release artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: opuix-desktop-x64
+          path: release-assets
+
+      - name: Download Linux x64 release artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: opuix-desktop-amd64
+          path: release-assets
+
+      - name: Download macOS arm64 release artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: opuix-desktop-arm64
+          path: release-assets
+
+      - name: Download iOS arm64 release artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: opuix-ios
+          path: release-assets
+
+      - name: Download Web release artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: opuix-web
+          path: release-assets
+
+      - name: Download Library Maven release artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: opuix-library
+          path: release-assets
+
+      - name: Assert strictly 11 expected release binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release-assets
+          ls -la
+          ACTUAL="$(find . -maxdepth 1 -mindepth 1 -printf '%f\n' | sort | wc -l)"
+          test "$ACTUAL" -eq 11
+          for f in *; do
+            case "$f" in
+              "opuix-${RELEASE_TAG}-"*) ;;
+              *) echo "ERROR: Unexpected file in release-assets: $f" >&2; exit 1 ;;
+            esac
+          done
 
       - name: Generate SHA256SUMS.txt
         shell: bash

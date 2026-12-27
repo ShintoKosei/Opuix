@@ -4,7 +4,7 @@ layout: home
 hero:
   name: Opuix
   text: 温润克制的跨平台 Compose 组件库
-  tagline: 直接构建于 Compose Foundation 之上的设计体系 —— 零 Material3 依赖，融合四层暖中性纸感表面、双轴可变排版、OKLCH 莫奈动态取色与 120Hz 物理阻尼弹簧动效。
+  tagline: 直接构建于 Compose Foundation 之上的设计体系 —— 零 Material3 依赖，融合四层暖中性纸感表面、双轴可变排版、OKLCH 莫奈动态取色与 120Hz 物理阻尼弹簧动效，完整覆盖 Android、iOS、Desktop 与 WebAssembly。
   image:
     src: /logo.svg
     alt: Opuix Logo

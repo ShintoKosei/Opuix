@@ -9,7 +9,7 @@ plugins {
     `maven-publish`
 }
 
-val opuixVersion: String = providers.gradleProperty("opuixVersion").orElse("0.1.4").get()
+val opuixVersion: String = providers.gradleProperty("opuixVersion").orElse("0.1.5").get()
 
 group = "com.nl8526.opuix"
 version = opuixVersion
@@ -39,6 +39,8 @@ kotlin {
     }
 
     macosArm64()
+
+    iosArm64()
 
     @OptIn(ExperimentalWasmDsl::class)
     wasmJs {
