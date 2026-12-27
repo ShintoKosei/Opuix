@@ -417,6 +417,14 @@ jobs:
             -framework OpuixGallery \
             iosApp/main.m -o gallery/build/ios-host/OpuixGallery
           file gallery/build/ios-host/OpuixGallery
+          python3 - <<'PY'
+          import os, pathlib, plistlib
+          info = plistlib.loads(pathlib.Path("iosApp/Info.plist").read_bytes())
+          info["CFBundleShortVersionString"] = os.environ["RELEASE_VERSION"]
+          pathlib.Path("gallery/build/ios-host/Info.plist").write_bytes(
+              plistlib.dumps(info, fmt=plistlib.FMT_XML)
+          )
+          PY
 
       - name: Package & Ad-Hoc Sign iOS arm64 .ipa
         id: package_ios
@@ -430,6 +438,7 @@ jobs:
           min-ios-version: "16.0"
           arm64-binary: "gallery/build/ios-host/OpuixGallery"
           icon-path: "iosApp/Resources/AppIcon.png"
+          info-plist-path: "gallery/build/ios-host/Info.plist"
           privacy-manifest-path: "iosApp/PrivacyInfo.xcprivacy"
           resources-dir: "opuix/src/desktopMain/resources"
           frameworks-dir: "gallery/build/bin/iosArm64/releaseFramework/OpuixGallery.framework"
@@ -454,20 +463,34 @@ jobs:
           IPA="dist/opuix-${RELEASE_TAG}-ios-arm64-nosign.ipa"
           test -s "$IPA"
           python3 - "$IPA" <<'PY'
-          import sys, zipfile
+          import os, plistlib, sys, zipfile
           ipa = sys.argv[1]
           required = [
               "Payload/OpuixGallery.app/font/opuix_serif_var.ttf",
               "Payload/OpuixGallery.app/Frameworks/OpuixGallery.framework/OpuixGallery",
               "Payload/OpuixGallery.app/PrivacyInfo.xcprivacy",
               "Payload/OpuixGallery.app/AppIcon.png",
+              "Payload/OpuixGallery.app/Info.plist",
           ]
           with zipfile.ZipFile(ipa, "r") as zf:
               names = set(zf.namelist())
-          missing = [r for r in required if r not in names]
-          if missing:
-              raise SystemExit(f"IPA missing required entries: {missing}")
-          print(f"Verified required IPA entries in {ipa} ({len(names)} total files)")
+              missing = [r for r in required if r not in names]
+              if missing:
+                  raise SystemExit(f"IPA missing required entries: {missing}")
+              info = plistlib.loads(zf.read("Payload/OpuixGallery.app/Info.plist"))
+          scenes = (
+              info.get("UIApplicationSceneManifest", {})
+              .get("UISceneConfigurations", {})
+              .get("UIWindowSceneSessionRoleApplication", [])
+          )
+          if not scenes or scenes[0].get("UISceneDelegateClassName") != "OpuixSceneDelegate":
+              raise SystemExit(f"Invalid UIApplicationSceneManifest in Info.plist: {scenes}")
+          expected_ver = os.environ["RELEASE_VERSION"]
+          if info.get("CFBundleShortVersionString") != expected_ver:
+              raise SystemExit(
+                  f"Unexpected CFBundleShortVersionString={info.get('CFBundleShortVersionString')}; expected {expected_ver}"
+              )
+          print(f"Verified required IPA entries & UISceneDelegate in {ipa} ({len(names)} total files)")
           PY
           IPA_BYTES=$(stat -c%s "$IPA")
           {
@@ -587,6 +610,10 @@ jobs:
           has_verify_ok = False
           if os_log.is_file():
               for line in os_log.read_text(encoding="utf-8", errors="replace").splitlines():
+                  if "Application failed to launch:" in line:
+                      raise SystemExit(f"Guest app launch failure in os_log.txt: {line.strip()}")
+                  if "guest breakpoint (brk)" in line and "OpuixGallery" in line:
+                      raise SystemExit(f"Guest breakpoint crash in OpuixGallery: {line.strip()}")
                   if "OPUIX_IOS_VERIFY" in line or "OPUIX_IOS_TAP" in line:
                       verify_lines.append(line.strip())
                   if "OPUIX_IOS_VERIFY" in line:

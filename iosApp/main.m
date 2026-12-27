@@ -169,8 +169,44 @@
 
 @end
 
-@interface OpuixAppDelegate : UIResponder <UIApplicationDelegate>
+static UIViewController *OpuixCreateRootViewController(void) {
+    id<MTLDevice> metalDevice = MTLCreateSystemDefaultDevice();
+    if (metalDevice != nil) {
+        return [[OpuixIosBridge shared] createMainViewController];
+    }
+    NSString *status = [[OpuixIosBridge shared] verifyRuntimeAndFonts];
+    NSLog(@"OPUIX_IOS_VERIFY: %@", status);
+    fprintf(stderr, "OPUIX_IOS_VERIFY: %s\n", status.UTF8String);
+    fflush(stderr);
+    if (![status hasPrefix:@"OK|"]) {
+        abort();
+    }
+    return [[OpuixHeadlessViewController alloc] initWithStatus:status];
+}
+
+@interface OpuixSceneDelegate : UIResponder <UIWindowSceneDelegate>
 @property (strong, nonatomic) UIWindow *window;
+@end
+
+@implementation OpuixSceneDelegate
+
+- (void)scene:(UIScene *)scene
+    willConnectToSession:(UISceneSession *)session
+                 options:(UISceneConnectionOptions *)connectionOptions {
+    (void)session;
+    (void)connectionOptions;
+    if (![scene isKindOfClass:[UIWindowScene class]]) {
+        return;
+    }
+    UIWindowScene *windowScene = (UIWindowScene *)scene;
+    self.window = [[UIWindow alloc] initWithWindowScene:windowScene];
+    self.window.rootViewController = OpuixCreateRootViewController();
+    [self.window makeKeyAndVisible];
+}
+
+@end
+
+@interface OpuixAppDelegate : UIResponder <UIApplicationDelegate>
 @end
 
 @implementation OpuixAppDelegate
@@ -178,23 +214,19 @@
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
     (void)application;
     (void)launchOptions;
-
-    self.window = [[UIWindow alloc] initWithFrame:[[UIScreen mainScreen] bounds]];
-    id<MTLDevice> metalDevice = MTLCreateSystemDefaultDevice();
-    if (metalDevice != nil) {
-        self.window.rootViewController = [[OpuixIosBridge shared] createMainViewController];
-    } else {
-        NSString *status = [[OpuixIosBridge shared] verifyRuntimeAndFonts];
-        NSLog(@"OPUIX_IOS_VERIFY: %@", status);
-        fprintf(stderr, "OPUIX_IOS_VERIFY: %s\n", status.UTF8String);
-        fflush(stderr);
-        if (![status hasPrefix:@"OK|"]) {
-            abort();
-        }
-        self.window.rootViewController = [[OpuixHeadlessViewController alloc] initWithStatus:status];
-    }
-    [self.window makeKeyAndVisible];
     return YES;
+}
+
+- (UISceneConfiguration *)application:(UIApplication *)application
+    configurationForConnectingSceneSession:(UISceneSession *)connectingSceneSession
+                                 options:(UISceneConnectionOptions *)options {
+    (void)application;
+    (void)options;
+    UISceneConfiguration *config = [[UISceneConfiguration alloc]
+        initWithName:@"Default Configuration"
+         sessionRole:connectingSceneSession.role];
+    config.delegateClass = [OpuixSceneDelegate class];
+    return config;
 }
 
 @end

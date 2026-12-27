@@ -342,6 +342,7 @@ jobs:
           min-ios-version: "16.0"
           arm64-binary: "gallery/build/ios-host/OpuixGallery"
           icon-path: "iosApp/Resources/AppIcon.png"
+          info-plist-path: "iosApp/Info.plist"
           privacy-manifest-path: "iosApp/PrivacyInfo.xcprivacy"
           resources-dir: "opuix/src/desktopMain/resources"
           frameworks-dir: "gallery/build/bin/iosArm64/releaseFramework/OpuixGallery.framework"
@@ -365,20 +366,29 @@ jobs:
           set -euo pipefail
           IPA="gallery/build/ios-linux-ipa/OpuixGallery.ipa"
           python3 - "$IPA" <<'PY'
-          import sys, zipfile
+          import plistlib, sys, zipfile
           ipa = sys.argv[1]
           required = [
               "Payload/OpuixGallery.app/font/opuix_serif_var.ttf",
               "Payload/OpuixGallery.app/Frameworks/OpuixGallery.framework/OpuixGallery",
               "Payload/OpuixGallery.app/PrivacyInfo.xcprivacy",
               "Payload/OpuixGallery.app/AppIcon.png",
+              "Payload/OpuixGallery.app/Info.plist",
           ]
           with zipfile.ZipFile(ipa, "r") as zf:
               names = set(zf.namelist())
-          missing = [r for r in required if r not in names]
-          if missing:
-              raise SystemExit(f"IPA missing required entries: {missing}")
-          print(f"Verified required IPA entries in {ipa} ({len(names)} total files)")
+              missing = [r for r in required if r not in names]
+              if missing:
+                  raise SystemExit(f"IPA missing required entries: {missing}")
+              info = plistlib.loads(zf.read("Payload/OpuixGallery.app/Info.plist"))
+          scenes = (
+              info.get("UIApplicationSceneManifest", {})
+              .get("UISceneConfigurations", {})
+              .get("UIWindowSceneSessionRoleApplication", [])
+          )
+          if not scenes or scenes[0].get("UISceneDelegateClassName") != "OpuixSceneDelegate":
+              raise SystemExit(f"Invalid UIApplicationSceneManifest in Info.plist: {scenes}")
+          print(f"Verified required IPA entries & UISceneDelegate in {ipa} ({len(names)} total files)")
           PY
           IPA_BYTES=$(stat -c%s "$IPA")
           {
